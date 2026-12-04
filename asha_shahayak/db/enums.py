@@ -314,3 +314,118 @@ class IntegrationStatus(StrEnum):
     SUCCESS = "success"
     PARTIAL = "partial"
     FAILED = "failed"
+
+
+# --- Government integration layer (V3) --------------------------------------------------
+class ConnectorStatus(StrEnum):
+    """Where a government connector stands. Only the first three never touch the outside."""
+
+    NOT_CONFIGURED = "not_configured"
+    DOCUMENTATION_PENDING = "documentation_pending"
+    AUTHORIZATION_PENDING = "authorization_pending"
+    CONFIGURED = "configured"
+    SANDBOX_CONNECTED = "sandbox_connected"
+    PRODUCTION_CONNECTED = "production_connected"
+    SYNC_FAILED = "sync_failed"
+    DEGRADED = "degraded"
+    DISABLED = "disabled"
+
+
+class CredentialKind(StrEnum):
+    API_KEY = "api_key"
+    HMAC_SECRET = "hmac_secret"
+    OAUTH_CLIENT = "oauth_client"
+    CERTIFICATE = "certificate"
+
+
+class IdentityMappingStatus(StrEnum):
+    PROPOSED = "proposed"
+    ACTIVE = "active"
+    CONFLICTED = "conflicted"  # two records claim one identifier; a person must resolve it
+    SUPERSEDED = "superseded"  # replaced by a later mapping (for example after a transfer)
+    REJECTED = "rejected"
+
+
+class FacilityMappingStatus(StrEnum):
+    PROPOSED = "proposed"
+    ACTIVE = "active"
+    CONFLICTED = "conflicted"
+    SUPERSEDED = "superseded"
+
+
+class LedgerEventType(StrEnum):
+    """What a source reported. Never what this application decided."""
+
+    ACTIVITY_REPORTED = "activity_reported"
+    CLAIM_SUBMITTED = "claim_submitted"
+    CLAIM_VERIFIED = "claim_verified"
+    CLAIM_APPROVED = "claim_approved"
+    CLAIM_REJECTED = "claim_rejected"
+    SENT_TO_PAYMENT_SYSTEM = "sent_to_payment_system"
+    PAYMENT_PROCESSING = "payment_processing"
+    PAYMENT_SUCCESS = "payment_success"
+    PAYMENT_FAILED = "payment_failed"
+    PAYMENT_RETURNED = "payment_returned"
+    PAYMENT_REVERSED = "payment_reversed"
+    RECONCILED = "reconciled"
+    STATUS_OBSERVED = "status_observed"
+    CORRECTION = "correction"
+
+
+class VerificationResult(StrEnum):
+    UNVERIFIED = "unverified"
+    SCHEMA_VALID = "schema_valid"
+    SIGNATURE_VALID = "signature_valid"
+    ATTESTED = "attested"
+    REJECTED = "rejected"
+
+
+class ExternalRecordStatus(StrEnum):
+    RECEIVED = "received"
+    MAPPED = "mapped"
+    UNMAPPED = "unmapped"
+    REJECTED = "rejected"
+
+
+class PaymentReconciliationStatus(StrEnum):
+    MATCHED = "matched"
+    AMOUNT_MISMATCH = "amount_mismatch"
+    MISSING_EXTERNAL = "missing_external"
+    MISSING_INTERNAL = "missing_internal"
+    DUPLICATE = "duplicate"
+    UNRESOLVED = "unresolved"
+    RESOLVED = "resolved"
+
+
+class ErrorSeverity(StrEnum):
+    INFO = "info"
+    WARNING = "warning"
+    ERROR = "error"
+    CRITICAL = "critical"
+
+
+class WebhookStatus(StrEnum):
+    RECEIVED = "received"
+    VERIFIED = "verified"
+    REJECTED = "rejected"
+    PROCESSED = "processed"
+
+
+class SyncJobStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"  # failed this attempt; will be retried at run_after
+    DEAD = "dead"  # retries exhausted; an item is in the dead-letter queue
+
+
+class DeadLetterStatus(StrEnum):
+    OPEN = "open"
+    REPLAYED = "replayed"
+    DISCARDED = "discarded"
+
+
+class ReviewStatus(StrEnum):
+    OPEN = "open"
+    RESOLVED = "resolved"
+    DISMISSED = "dismissed"

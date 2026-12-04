@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<responses>
+  <response><id>X-1</id><claim>CLM-SYN-1</claim><amount>300.00</amount></response>
+  <response><id>X-2</id><claim>CLM-SYN-2</claim></response>
+</responses>

@@ -54,6 +54,10 @@ class Grievance(TimestampMixin, Base):
     payment_transaction_id: Mapped[uuid.UUID | None] = mapped_column(
         sa.Uuid, sa.ForeignKey("payment_transactions.id")
     )
+    # The payment event (a row of the append-only ledger) the worker is raising this about.
+    ledger_event_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("payment_event_ledger.id"), index=True
+    )
     category: Mapped[str] = mapped_column(sa.String(24), nullable=False)
     status: Mapped[str] = mapped_column(
         sa.String(12), nullable=False, default=GrievanceStatus.OPEN.value,

@@ -1,0 +1,3 @@
+record_id,record_kind,asha_id,activity_code,performed_on,claim_number,amount_rupees,period_year,period_month,recorded_at,external_status
+A-1,activity,ASHA-SYN-1,IMMUNIZATION,2026-03-05,,,2026,3,2026-03-05T09:00:00+05:30,recorded
+V-1,voucher,ASHA-SYN-1,,,CLM-SYN-1,300,2026,3,2026-03-31T09:00:00+05:30,submitted

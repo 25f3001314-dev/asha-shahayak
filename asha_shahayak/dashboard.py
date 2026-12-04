@@ -19,7 +19,7 @@ from .auth.tokens import AuthError, AuthNotConfigured, auth_is_configured, csrf_
 from .complaints import ComplaintStore
 from .config import Settings, get_settings
 from .db.engine import session_scope
-from .db.enums import SessionKind
+from .db.enums import Role, SessionKind
 from .ledger import Ledger
 from .registry import AshaRegistry
 from .status import StatusStore
@@ -31,6 +31,10 @@ router = APIRouter()
 NO_STORE = {"Cache-Control": "no-store, max-age=0"}
 REASON_CODES = ("missing_payment", "wrong_amount", "wrong_activity", "wrong_month", "other")
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+# Roles that have no block-officer dashboard but do have a payment tracking page.
+PAYMENT_PAGE_ROLES = frozenset(
+    {Role.ASHA, Role.ANM, Role.MOIC, Role.BAM, Role.DISTRICT_OFFICER, Role.STATE_OFFICER}
+)
 
 # Every state-changing route accepts the dashboard session cookie (with CSRF) or the
 # legacy officer-token header, and needs the permission it names.
@@ -205,7 +209,8 @@ async def login_submit(
             "login.html",
             status_code=401,
         )
-    response = RedirectResponse("/dashboard", status_code=303)
+    landing = "/dashboard/payments" if Role(pair.user.role) in PAYMENT_PAGE_ROLES else "/dashboard"
+    response = RedirectResponse(landing, status_code=303)
     response.headers.update(NO_STORE)
     response.set_cookie(
         COOKIE_NAME,

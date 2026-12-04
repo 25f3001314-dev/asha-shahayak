@@ -121,6 +121,27 @@ class Connector(ABC):
     def fetch_approvals(self, **options: Any) -> Iterable[Any]:
         raise NotSupported(f"{self.name} does not provide approvals")
 
+    def fetch_payment_batches(self, **options: Any) -> Iterable[Any]:
+        raise NotSupported(f"{self.name} does not provide payment batches")
+
+    def fetch_payment_responses(self, **options: Any) -> Iterable[Any]:
+        raise NotSupported(f"{self.name} does not provide payment responses")
+
+    def fetch_facility_mappings(self, **options: Any) -> Iterable[Any]:
+        raise NotSupported(f"{self.name} does not provide facility mappings")
+
+    def validate_incoming_data(self, payload: Any, **options: Any) -> Any:
+        raise NotSupported(f"{self.name} cannot validate incoming data")
+
+    def normalize_response(self, payload: Any, **options: Any) -> Any:
+        raise NotSupported(f"{self.name} cannot normalize responses")
+
+    def synchronize(self, **options: Any) -> Any:
+        raise NotSupported(f"{self.name} cannot synchronize")
+
+    def get_last_sync_status(self, **options: Any) -> Any:
+        raise NotSupported(f"{self.name} keeps no sync status")
+
     def submit_authorized_records(self, records: Iterable[Any]) -> Any:
         raise NotSupported(f"{self.name} cannot submit records")
 

@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "decided_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "decision": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "external_claim_ref": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "external_status": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source": {
+      "additionalProperties": false,
+      "properties": {
+        "external_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "observed_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_mode": {
+          "enum": [
+            "mock",
+            "file_import",
+            "live"
+          ],
+          "type": "string"
+        },
+        "source_system": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "state_code": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "state_code",
+        "source_system",
+        "source_mode",
+        "external_id"
+      ],
+      "type": "object"
+    },
+    "stage": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "source"
+  ],
+  "title": "ASHA Sahayak canonical approval contract",
+  "type": "object"
+}

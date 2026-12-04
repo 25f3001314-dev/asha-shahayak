@@ -1,0 +1,38 @@
+# NOT BUILT OR RUN IN THE ENVIRONMENT WHERE THIS FILE WAS WRITTEN (no Docker daemon was available).
+# Review, then:  cp .env.example .env  (fill it in)  &&  docker compose up --build
+# Secrets come from .env or the shell. None is committed.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: asha
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: asha
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U asha -d asha"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # Not published to the host: only the app reaches the database.
+
+  app:
+    build: .
+    env_file: .env
+    environment:
+      # Overrides any ASHA_DATABASE_URL in .env so the two services always agree.
+      ASHA_DATABASE_URL: postgresql+psycopg://asha:${POSTGRES_PASSWORD}@db:5432/asha
+      ASHA_AUTO_MIGRATE: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    volumes:
+      - appdata:/data
+    # Run a single replica: the rate limiter and retention loop are per process.
+
+volumes:
+  pgdata:
+  appdata:

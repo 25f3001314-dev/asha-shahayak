@@ -1,0 +1,11 @@
+.git
+.github
+.venv
+.env
+.agents
+__pycache__
+*.pyc
+*.sqlite3
+tests
+tools
+data

@@ -28,6 +28,31 @@ class Permission(StrEnum):
     # Vouch that an imported file really is an authoritative payment record. Only an
     # attested import can confirm a payment; the officer's name is stored with it.
     PAYMENTS_ATTEST = "payments:attest"
+    # Government integration layer. Held by ADMIN only until the routes that use them exist;
+    # officer roles are granted deliberately then. Always limited to the user's own state.
+    INTEGRATION_VIEW = "integration:view"  # connector status, sync runs, errors
+    INTEGRATION_MANAGE = "integration:manage"  # configuration and status changes
+    INTEGRATION_CREDENTIALS = "integration:credentials"  # store, rotate, revoke (never read)
+    LEDGER_READ = "integration:ledger_read"  # payment event history
+    LEDGER_WRITE = "integration:ledger_write"  # record or correct an event
+    IDENTITY_VIEW = "integration:identity_view"  # masked identity mappings
+    IDENTITY_MANAGE = "integration:identity_manage"  # propose, transfer, resolve conflicts
+    # Reconciliation of payment responses against claims. Viewing the review queue, running the
+    # engine, and deciding an item the engine would not decide are three separate grants.
+    RECONCILE_VIEW = "integration:reconcile_view"
+    RECONCILE_RUN = "integration:reconcile_run"
+    RECONCILE_RESOLVE = "integration:reconcile_resolve"  # needs a reason; always audited
+    # Payment transparency views. All read-only: none of them approves, pays or edits anything.
+    # The worker permissions open only the signed-in ASHA's own records (bound to users.asha_id).
+    WORKER_PAYMENTS_VIEW = "payments:worker_view"
+    WORKER_GRIEVANCE_RAISE = "grievance:raise"
+    # One tracking view per officer role, always limited to the officer's state and, where the
+    # account carries one, district and block (ANM: assigned workers only).
+    TRACKING_ANM = "tracking:anm"
+    TRACKING_BCPM = "tracking:bcpm"
+    TRACKING_MOIC = "tracking:moic"
+    TRACKING_BAM = "tracking:bam"
+    TRACKING_REGION = "tracking:region"  # district and state pipeline view
 
 
 _BLOCK_OFFICER = frozenset(
@@ -39,19 +64,38 @@ _BLOCK_OFFICER = frozenset(
         Permission.DASHBOARD_UPLOAD,
         Permission.DASHBOARD_REGISTRY_RESET,
         Permission.DASHBOARD_REVIEW_COMPLAINTS,
+        Permission.TRACKING_BCPM,
     }
 )
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
-    Role.ASHA: frozenset({Permission.AUTH_SELF, Permission.CHAT_USE}),
-    Role.ANM: frozenset({Permission.AUTH_SELF}),
-    Role.BCPM: _BLOCK_OFFICER,
-    Role.MOIC: frozenset({Permission.AUTH_SELF}),
-    Role.BAM: frozenset(
-        {Permission.AUTH_SELF, Permission.PAYMENTS_IMPORT, Permission.PAYMENTS_ATTEST}
+    Role.ASHA: frozenset(
+        {
+            Permission.AUTH_SELF, Permission.CHAT_USE, Permission.WORKER_PAYMENTS_VIEW,
+            Permission.WORKER_GRIEVANCE_RAISE,
+        }
     ),
-    Role.DISTRICT_OFFICER: frozenset({Permission.AUTH_SELF}),
-    Role.STATE_OFFICER: frozenset({Permission.AUTH_SELF}),
+    Role.ANM: frozenset({Permission.AUTH_SELF, Permission.TRACKING_ANM}),
+    Role.BCPM: _BLOCK_OFFICER,
+    Role.MOIC: frozenset({Permission.AUTH_SELF, Permission.TRACKING_MOIC}),
+    # The BAM handles the financial record and the payment file, so the BAM reconciles.
+    Role.BAM: frozenset(
+        {
+            Permission.AUTH_SELF, Permission.PAYMENTS_IMPORT, Permission.PAYMENTS_ATTEST,
+            Permission.LEDGER_READ, Permission.RECONCILE_VIEW, Permission.RECONCILE_RUN,
+            Permission.RECONCILE_RESOLVE, Permission.TRACKING_BAM,
+        }
+    ),
+    # District and state officers read payment history and the review queue; they do not decide it.
+    Role.DISTRICT_OFFICER: frozenset(
+        {Permission.AUTH_SELF, Permission.LEDGER_READ, Permission.RECONCILE_VIEW, Permission.TRACKING_REGION}
+    ),
+    Role.STATE_OFFICER: frozenset(
+        {
+            Permission.AUTH_SELF, Permission.INTEGRATION_VIEW, Permission.LEDGER_READ,
+            Permission.RECONCILE_VIEW, Permission.TRACKING_REGION,
+        }
+    ),
     Role.ADMIN: frozenset(Permission),
 }
 

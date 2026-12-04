@@ -1,0 +1,3 @@
+<?xml version="1.0"?>
+<!DOCTYPE responses [<!ENTITY secret SYSTEM "file:///etc/passwd">]>
+<responses><response><id>&secret;</id><claim>CLM-SYN-1</claim></response></responses>
