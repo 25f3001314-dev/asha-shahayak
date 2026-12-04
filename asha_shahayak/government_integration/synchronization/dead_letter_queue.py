@@ -32,9 +32,12 @@ class DeadLetterQueue:
     def add_record(
         self, connector: IntegrationConnector, observed: ObservedEvent, *, reason_code: str, reason: str,
         sync_run_id: uuid.UUID | None = None, sync_job_id: uuid.UUID | None = None,
+        verification: str | None = None,
     ) -> DeadLetterItem:
         self.scope.require(connector.state_code)
         body, _removed = strip_personal_fields(observed.to_dict())
+        if verification:
+            body["_verification"] = verification  # how the original import vouched for it; replay reuses it
         item = DeadLetterItem(
             state_code=connector.state_code, connector_id=connector.id, sync_job_id=sync_job_id,
             sync_run_id=sync_run_id, item_key=observed.external_event_id[:160],
@@ -75,7 +78,15 @@ class DeadLetterQueue:
         self.scope.require(item.state_code)
         if item.encrypted_payload is None:
             return None
-        return ObservedEvent.from_dict(json.loads(self.box.decrypt(item.encrypted_payload)))
+        data = json.loads(self.box.decrypt(item.encrypted_payload))
+        data.pop("_verification", None)
+        return ObservedEvent.from_dict(data)
+
+    def stored_verification(self, item: DeadLetterItem) -> str | None:
+        self.scope.require(item.state_code)
+        if item.encrypted_payload is None:
+            return None
+        return json.loads(self.box.decrypt(item.encrypted_payload)).get("_verification")
 
     def _close(self, item: DeadLetterItem, status: DeadLetterStatus, user_id: uuid.UUID, reason: str,
                now: datetime | None) -> None:

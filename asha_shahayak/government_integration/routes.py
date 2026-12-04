@@ -19,16 +19,19 @@ from ..auth.principal import Principal
 from ..config import Settings, get_settings
 from ..db.engine import session_scope
 from ..db.enums import SourceMode
-from ..db.models import Claim, IntegrationConnector
+from ..db.enums import Role
+from ..db.models import Claim, IntegrationConnector, PaymentReconciliationRecord, Worker
 from .access import StateScope
 from .adapters import FILE_ADAPTERS
+from .dashboards.common import ScopeError, scoped_worker_ids
+from .ledger import LedgerError
 from .core.crypto import CryptoUnavailable, SecretBox
 from .rate_limit import rate_limited
 from .reconciliation import ReconciliationEngine, ReviewError, ReviewService
 from .service import ConnectorService
 from .synchronization import DeadLetterError, DeadLetterQueue, SyncEngine, SyncRefused, freshness, sync_health
 from .tracking import build_timeline, detect
-from .transports.webhook_receiver import WebhookReceiver, WebhookRejected
+from .transports.webhook_receiver import NOT_AUTHENTICATED, WebhookReceiver, WebhookRejected
 from ..connectors.base import InvalidFile
 
 router = APIRouter(prefix="/api/v1/integration", tags=["integration"])
@@ -56,13 +59,30 @@ def _not_found() -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, detail="not found")
 
 
-def _connector(db, scope: StateScope, code: str) -> IntegrationConnector:
-    row = db.scalar(scope.apply(
-        sa.select(IntegrationConnector).where(IntegrationConnector.connector_code == code.strip().lower()),
-        IntegrationConnector).limit(1))
-    if row is None:
+def _connector(db, scope: StateScope, code: str, state_code: str | None = None) -> IntegrationConnector:
+    """Codes are unique per state only. A caller who sees every state must name one."""
+    statement = sa.select(IntegrationConnector).where(IntegrationConnector.connector_code == code.strip().lower())
+    if state_code:
+        statement = statement.where(IntegrationConnector.state_code == state_code.strip().upper())
+    rows = list(db.scalars(scope.apply(statement, IntegrationConnector).limit(2)))
+    if not rows:
         raise _not_found()
-    return row
+    if len(rows) > 1:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="several states have this connector; give state_code")
+    return rows[0]
+
+
+def _in_district(db, principal: Principal, scope: StateScope, worker_id: uuid.UUID | None) -> bool:
+    """A district officer sees only workers of her own district (fails closed with no district).
+    The other roles are limited by state, as their permission grants say."""
+    if principal.role is not Role.DISTRICT_OFFICER:
+        return True
+    try:
+        allowed = scoped_worker_ids(principal, scope)
+    except ScopeError:
+        return False
+    return worker_id is not None and db.scalar(
+        sa.select(Worker.id).where(Worker.id == worker_id, Worker.id.in_(allowed))) is not None
 
 
 @router.get("/connectors")
@@ -91,10 +111,11 @@ def connector_health(
     connector_code: str,
     principal: Annotated[Principal, Depends(require_permission(Permission.INTEGRATION_VIEW))],
     settings: Annotated[Settings, Depends(get_settings)],
+    state_code: str | None = None,
 ) -> dict:
     scope = _scope(principal)
     with session_scope(settings) as db:
-        return sync_health(db, scope, _connector(db, scope, connector_code))
+        return sync_health(db, scope, _connector(db, scope, connector_code, state_code))
 
 
 class ImportResponse(BaseModel):
@@ -114,6 +135,7 @@ async def import_file(
     request: Request,
     principal: Annotated[Principal, Depends(require_permission(Permission.PAYMENTS_IMPORT))],
     settings: Annotated[Settings, Depends(get_settings)],
+    state_code: str | None = None,
 ) -> ImportResponse:
     """Import a file for a file-import connector. Form fields: `file`, `attest` (true to vouch for
     the file; needs the attest permission and records the officer's name)."""
@@ -134,7 +156,7 @@ async def import_file(
 
     def work() -> ImportResponse:
         with session_scope(settings) as db:
-            connector = _connector(db, scope, connector_code)
+            connector = _connector(db, scope, connector_code, state_code)
             system = connector.connector_code.removesuffix("_file")
             if connector.mode != SourceMode.FILE_IMPORT.value or system not in FILE_ADAPTERS:
                 raise HTTPException(status.HTTP_409_CONFLICT, detail="this connector does not take file imports")
@@ -147,15 +169,16 @@ async def import_file(
                 raise HTTPException(status.HTTP_409_CONFLICT, detail=str(refusal)) from refusal
             if not result.ok and not result.skipped_duplicate_file:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=result.error)
+            attested = attest and not result.skipped_duplicate_file
             record_audit(db, action="integration.import", principal=principal, resource_type="connector",
                          resource_id=str(connector.id),
                          detail={"connector": connector.connector_code, "created": result.created,
                                  "duplicates": result.duplicates, "rejected": result.rejected,
-                                 "attested": attest, "already_imported": result.skipped_duplicate_file})
+                                 "attested": attested, "already_imported": result.skipped_duplicate_file})
             return ImportResponse(
                 status=result.status, received=result.received, created=result.created,
                 duplicates=result.duplicates, rejected=result.rejected,
-                already_imported=result.skipped_duplicate_file, attested=attest)
+                already_imported=result.skipped_duplicate_file, attested=attested)
 
     return await run_in_threadpool(work)
 
@@ -169,7 +192,7 @@ def claim_timeline(
     scope = _scope(principal)
     with session_scope(settings) as db:
         claim = db.scalar(scope.apply(sa.select(Claim).where(Claim.id == claim_id), Claim))
-        if claim is None:
+        if claim is None or not _in_district(db, principal, scope, claim.worker_id):
             raise _not_found()
         timeline = build_timeline(db, scope, claim.id)
         body = timeline.as_dict()
@@ -219,7 +242,7 @@ def resolve_dead_letter(
                 SyncEngine(db, scope, box, settings).replay_dead_letter(
                     connector, item, user_id=principal.user_id, reason=body.reason,
                     actor_identity=principal.audit_label)
-        except (DeadLetterError, SyncRefused) as error:
+        except (DeadLetterError, SyncRefused, LedgerError) as error:
             raise HTTPException(status.HTTP_409_CONFLICT, detail=str(error)) from error
         record_audit(db, action=f"integration.dead_letter.{body.action}", principal=principal,
                      resource_type="dead_letter_item", resource_id=str(item.id),
@@ -248,11 +271,19 @@ def review_queue(
 ) -> list[dict]:
     scope = _scope(principal)
     with session_scope(settings) as db:
+        items = ReviewService(db, scope, _box(settings), settings).list()
+        if principal.role is Role.DISTRICT_OFFICER:  # only items whose matched claim is in her district
+            records = {r.id: r for r in db.scalars(sa.select(PaymentReconciliationRecord).where(
+                PaymentReconciliationRecord.id.in_([i.reconciliation_record_id for i in items])))}
+            claims = {c.id: c.worker_id for c in db.scalars(sa.select(Claim).where(
+                Claim.id.in_([r.claim_id for r in records.values() if r.claim_id])))}
+            items = [i for i in items if _in_district(
+                db, principal, scope, claims.get(records[i.reconciliation_record_id].claim_id))]
         return [
             {"id": str(i.id), "state_code": i.state_code, "reason_code": i.reason_code,
              "ledger_event_id": str(i.ledger_event_id), "candidates": i.candidates or [],
              "created_at": i.created_at.isoformat()}
-            for i in ReviewService(db, scope, _box(settings), settings).list()
+            for i in items
         ]
 
 
@@ -285,6 +316,7 @@ def resolve_review(
 class WebhookResponse(BaseModel):
     accepted: int
     duplicates: int
+    rejected: int = 0
 
 
 @router.post("/webhooks/{state_code}/{connector_code}", response_model=WebhookResponse,
@@ -294,7 +326,7 @@ async def receive_webhook(state_code: str, connector_code: str, request: Request
     """Inbound event delivery from a state system that really offers webhooks. There is no session:
     the HMAC signature (headers X-Asha-Timestamp, X-Asha-Nonce, X-Asha-Signature over method, path,
     timestamp, nonce and body hash) is the credential. Only a LIVE connector in an authorised connected
-    status accepts a call. Every refusal answers 401 with a reason that reveals no secret."""
+    status accepts a call. Every refusal before authentication answers 401 with one generic reason."""
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > WEBHOOK_MAX_BYTES:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="the body is too large")
@@ -314,7 +346,7 @@ async def receive_webhook(state_code: str, connector_code: str, request: Request
                     IntegrationConnector.connector_code == connector_code.strip().lower()),
                 IntegrationConnector).limit(1))
             if connector is None:
-                return None, "this connector does not accept webhooks"
+                return None, NOT_AUTHENTICATED
             try:
                 result = WebhookReceiver(db, scope, box, settings).receive(
                     connector, method=request.method, path=path, body=body,
@@ -327,4 +359,4 @@ async def receive_webhook(state_code: str, connector_code: str, request: Request
     result, reason = await run_in_threadpool(work)
     if result is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail=reason)
-    return WebhookResponse(accepted=result.created, duplicates=result.duplicates)
+    return WebhookResponse(accepted=result.created, duplicates=result.duplicates, rejected=result.rejected)

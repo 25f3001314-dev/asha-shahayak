@@ -768,22 +768,22 @@ def test_webhook_replay_bad_signature_stale_timestamp_and_wrong_status_are_refus
     hook.receive(live, method="POST", path="/hooks/pfms", body=BODY, now=NOW, **signed(BODY, "n1"))
     with pytest.raises(WebhookRejected, match="already received"):
         hook.receive(live, method="POST", path="/hooks/pfms", body=BODY, now=NOW, **signed(BODY, "n1"))
-    with pytest.raises(WebhookRejected, match="signature"):
+    with pytest.raises(WebhookRejected, match="could not be authenticated"):
         hook.receive(live, method="POST", path="/hooks/pfms", body=BODY, now=NOW, **signed(BODY, "n2", secret=b"wrong"))
-    with pytest.raises(WebhookRejected, match="signature"):
+    with pytest.raises(WebhookRejected, match="could not be authenticated"):
         hook.receive(live, method="POST", path="/hooks/other", body=BODY, now=NOW, **signed(BODY, "n3"))  # path is signed
-    with pytest.raises(WebhookRejected, match="signature"):
+    with pytest.raises(WebhookRejected, match="could not be authenticated"):
         hook.receive(live, method="POST", path="/hooks/pfms", body=BODY + b" ", now=NOW, **signed(BODY, "n4"))
-    with pytest.raises(WebhookRejected, match="signature"):
+    with pytest.raises(WebhookRejected, match="could not be authenticated"):
         hook.receive(live, method="POST", path="/hooks/pfms", body=BODY, now=NOW + timedelta(hours=1),
                      **signed(BODY, "n5", now=NOW))
     assert ledger_count(world["db"]) == 1
     statuses = [w.status for w in world["db"].scalars(sa.select(models.IntegrationWebhookEvent))]
-    assert statuses.count("rejected") >= 2 and statuses.count("processed") == 1
+    assert statuses.count("rejected") == 0 and statuses.count("processed") == 1  # failed auth leaves no row
     ConnectorService(world["db"], UP).transition(live, ConnectorStatus.CONFIGURED, reason="paused")
-    with pytest.raises(WebhookRejected, match="does not accept"):
+    with pytest.raises(WebhookRejected, match="could not be authenticated"):
         hook.receive(live, method="POST", path="/hooks/pfms", body=BODY, now=NOW, **signed(BODY, "n6"))
-    with pytest.raises(WebhookRejected, match="does not accept"):  # a file connector never takes webhooks
+    with pytest.raises(WebhookRejected, match="could not be authenticated"):  # a file connector never takes webhooks
         hook.receive(world["connectors"]["bank_response_file"], method="POST", path="/", body=BODY, now=NOW, **signed(BODY, "n7"))
 
 

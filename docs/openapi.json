@@ -873,6 +873,11 @@
           "duplicates": {
             "title": "Duplicates",
             "type": "integer"
+          },
+          "rejected": {
+            "default": 0,
+            "title": "Rejected",
+            "type": "integer"
           }
         },
         "required": [
@@ -1379,6 +1384,22 @@
               "title": "Connector Code",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "state_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State Code"
+            }
           }
         ],
         "responses": {
@@ -1423,6 +1444,22 @@
             "schema": {
               "title": "Connector Code",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State Code"
             }
           }
         ],
@@ -2165,7 +2202,7 @@
     },
     "/api/v1/integration/webhooks/{state_code}/{connector_code}": {
       "post": {
-        "description": "Inbound event delivery from a state system that really offers webhooks. There is no session:\nthe HMAC signature (headers X-Asha-Timestamp, X-Asha-Nonce, X-Asha-Signature over method, path,\ntimestamp, nonce and body hash) is the credential. Only a LIVE connector in an authorised connected\nstatus accepts a call. Every refusal answers 401 with a reason that reveals no secret.",
+        "description": "Inbound event delivery from a state system that really offers webhooks. There is no session:\nthe HMAC signature (headers X-Asha-Timestamp, X-Asha-Nonce, X-Asha-Signature over method, path,\ntimestamp, nonce and body hash) is the credential. Only a LIVE connector in an authorised connected\nstatus accepts a call. Every refusal before authentication answers 401 with one generic reason.",
         "operationId": "receive_webhook_api_v1_integration_webhooks__state_code___connector_code__post",
         "parameters": [
           {

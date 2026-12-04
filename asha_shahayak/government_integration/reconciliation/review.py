@@ -14,7 +14,7 @@ from ...audit import record_audit
 from ...auth.principal import Principal
 from ...config import Settings
 from ...db.base import utcnow
-from ...db.enums import PaymentReconciliationStatus as RS, ReviewStatus, VerificationResult
+from ...db.enums import LedgerEventType, PaymentReconciliationStatus as RS, ReviewStatus, VerificationResult
 from ...db.models import Claim, PaymentEventLedger, PaymentReconciliationRecord, ReconciliationReviewItem
 from ..access import StateScope
 from ..core.crypto import SecretBox
@@ -62,18 +62,25 @@ class ReviewService:
             raise ReviewError("synthetic data cannot be reconciled")
         previous_status = record.status
         if decision == "accept":
+            if event.event_type != LedgerEventType.PAYMENT_SUCCESS.value:
+                raise ReviewError(
+                    "only a bank success response can be accepted as a match; reject this item instead")
+            if item.reason_code == "delayed_response":
+                raise ReviewError("a delayed response has no bank answer to accept; reject this item instead")
             if claim_id is None:
                 raise ReviewError("accepting a match needs the claim it belongs to")
             claim = self.db.get(Claim, claim_id)
             if claim is None or claim.state_code != item.state_code:
                 raise ReviewError("that claim is not in this state")
+            carried = {"source_verification": event.verification_result, "review_reason_code": item.reason_code,
+                       "prior_mismatch_note": record.mismatch_note}
             record.claim_id, record.worker_id, record.status = claim.id, claim.worker_id, RS.RESOLVED.value
             record.resolved_by_user_id, record.resolved_at = principal.user_id, now
             record.mismatch_note = f"manually resolved: {reason}"[:240]
             engine = ReconciliationEngine(self.db, self.scope, self.box, self.settings)
             engine._reconciled_event(
                 event, claim, actor=principal.audit_label, verification=VerificationResult.ATTESTED,
-                key=f"recon-manual:{item.id}", note=f"manual: {reason}"[:200], now=now)
+                key=f"recon-manual:{item.id}", note=f"manual: {reason}"[:200], now=now, carried=carried)
             item.status = ReviewStatus.RESOLVED.value
         else:
             item.status = ReviewStatus.DISMISSED.value

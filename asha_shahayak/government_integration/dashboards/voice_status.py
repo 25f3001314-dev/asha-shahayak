@@ -24,6 +24,7 @@ from ...factset import EvidenceState, Fact, FactSet
 from ...validator import safe_fallback, validate_reply
 from ..access import StateScope
 from ..tracking import StageState, build_timeline
+from .common import current_stage
 from .worker_access import worker_for_registered_asha_id
 from .worker_view import parse_period, previous_period
 
@@ -74,7 +75,7 @@ def _claim_answer(db: Session, claim: Claim, now: datetime, facts: list[Fact]) -
             return f"{month} के दावे के लिए केवल डेमो (नकली) डेटा है, असली जानकारी उपलब्ध नहीं है। चरण UNKNOWN (अज्ञात) है।"
         facts.append(Fact("payment_status", None, EvidenceState.UNKNOWN, "no_stage_evidence"))
         return f"{month} के दावे के किसी चरण का प्रमाण उपलब्ध नहीं है, इसलिए चरण UNKNOWN (अज्ञात) है।"
-    stage = max(known, key=lambda s: s.number)
+    stage = current_stage(known)
     state = EvidenceState.VERIFIED if stage.authoritative else EvidenceState.REPORTED
     facts.append(Fact("payment_status", stage.code, state, f"ledger:{stage.event_id}"))
     facts.append(Fact("stage_number", stage.number, state, f"ledger:{stage.event_id}"))

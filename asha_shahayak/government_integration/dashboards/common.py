@@ -8,10 +8,22 @@ from ...auth.principal import Principal
 from ...db.enums import Role
 from ...db.models import Worker
 from ..access import StateScope
+from ..tracking.stages import NEGATIVE
 
 
 class ScopeError(PermissionError):
     """The account lacks the assignment (block, district, ANM link) its role needs."""
+
+
+def current_stage(known: list):
+    """The stage that is the claim's position. Normally the highest with evidence, but a negative
+    bank response (stage 10) outranks a later `reconciled` marker: a failed payment is not "at stage 11"."""
+    last = max(known, key=lambda s: s.number)
+    if last.number > 10:
+        bank = next((s for s in known if s.number == 10), None)
+        if bank is not None and bank.outcome in NEGATIVE:
+            return bank
+    return last
 
 
 def rupees(paise: int | None) -> str | None:

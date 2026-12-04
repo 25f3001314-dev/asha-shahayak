@@ -69,10 +69,26 @@ events. Raw payloads are the one exception: they expire by design, and the ledge
 * The webhook endpoint (`POST /api/v1/integration/webhooks/{state_code}/{connector_code}`, see
   `docs/WEBHOOKS.md`) accepts a call only when the connector is LIVE, enabled and in an authorised
   connected status, the signature verifies against the stored secret, the timestamp is fresh and the
-  nonce has not been seen. A refused call is recorded without the body, and the answer reveals no
-  secret. Bodies over 256 KB are refused.
+  nonce has not been seen. Every refusal before the signature is verified (unknown connector, connector
+  not accepting webhooks, missing nonce, bad or stale signature) gives the same 401 answer and writes
+  no row, so a caller who cannot sign learns neither which connectors exist nor their status, and cannot
+  grow the database. Refusals after authentication (replay, malformed body) are recorded without the
+  body. A signed event the ledger refuses is quarantined in the dead-letter queue and does not roll back
+  the rest of the batch. The rate limiter is the only throttle on unauthenticated calls and it is in
+  process. Bodies over 256 KB are refused.
+* Connector codes are unique per state. An all-states administrator must give `state_code` on import and
+  health calls; an ambiguous code answers 409 instead of picking a state.
+* Manual review: only a bank success response can be accepted as a match. Failed, returned, reversed and
+  delayed-response items can only be rejected. The `reconciled` event records the response's original
+  verification and the mismatch note. The worker view and WhatsApp reply keep a failed bank response as
+  the current stage even when a `reconciled` marker exists.
+* Import: the response and audit record say `attested` only when that call attested rows. Re-uploading an
+  already imported file attests nothing (the ledger is append-only); a dead-letter replay reuses the
+  verification of the original import.
+* A district officer's claim timeline and review queue are limited to her district (no district assigned
+  means nothing is shown). BAM, state officer and admin remain limited by state, as their grants say.
 * Tests: `test_webhook_replay_bad_signature_stale_timestamp_and_wrong_status_are_refused`,
-  `test_webhook_refusals_leak_nothing_and_store_nothing`.
+  `test_unauthenticated_webhook_refusals_are_identical_and_store_nothing`.
 
 ## Rate limiting
 

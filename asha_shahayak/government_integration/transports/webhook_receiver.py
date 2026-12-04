@@ -3,7 +3,8 @@
 A call is accepted only when: the connector is LIVE, enabled and in an authorised connected status;
 the HMAC signature (method, path, timestamp, nonce, body hash) verifies against the connector's
 stored secret; the timestamp is fresh; and the nonce was not seen before (replay protection, kept in
-`integration_webhook_events`). Every call, accepted or refused, leaves a webhook event row. The body is
+`integration_webhook_events`). A call that fails authentication leaves no row and gets one generic answer; a call that is
+authenticated, accepted or refused, leaves a webhook event row. The body is
 stored encrypted without personal fields. Events are written through the event store, so
 a re-delivery of the same event adds nothing to the ledger."""
 
@@ -25,11 +26,19 @@ from ..core.crypto import SecretBox
 from ..core.idempotency import canonical_json, payload_hash
 from ..core.request_signing import SignatureError, verify_request
 from ..sanitize import strip_personal_fields
+from ..ledger import LedgerConflict, LedgerError
 from ..status import CONNECTED
+from ..synchronization.dead_letter_queue import DeadLetterQueue
+from ..synchronization.retry_manager import safe_message
 from ..tracking.event_store import EventStore, ObservedEvent
 
 MAX_BODY_BYTES = 256 * 1024
 SECRET_NAME = "webhook_secret"
+
+
+#: The one answer for every refusal before the signature is verified, so a caller who cannot sign
+#: learns nothing about which connectors exist or what status they are in.
+NOT_AUTHENTICATED = "the request could not be authenticated"
 
 
 class WebhookRejected(Exception):
@@ -45,6 +54,7 @@ class WebhookResult:
     webhook_event: IntegrationWebhookEvent
     created: int
     duplicates: int
+    rejected: int = 0
 
 
 def parse_events(body: bytes, system: str) -> list[ObservedEvent]:
@@ -95,15 +105,6 @@ class WebhookReceiver:
         self.db.flush()
         return row
 
-    def _reject(self, connector, key, body_hash, reason, valid=False):
-        exists = self.db.scalar(sa.select(IntegrationWebhookEvent.id).where(
-            IntegrationWebhookEvent.state_code == connector.state_code,
-            IntegrationWebhookEvent.connector_code == connector.connector_code,
-            IntegrationWebhookEvent.replay_key == key))
-        if exists is None:
-            self._record(connector, key, valid, WebhookStatus.REJECTED, body_hash, reason[:160])
-        raise WebhookRejected(reason)
-
     def receive(
         self, connector: IntegrationConnector, *, method: str, path: str, body: bytes,
         timestamp: str, nonce: str, signature: str, now: datetime | None = None,
@@ -113,11 +114,11 @@ class WebhookReceiver:
         body_hash = payload_hash(body.decode("utf-8", "replace"))
         if (not connector.enabled or SourceMode(connector.mode) is not SourceMode.LIVE
                 or connector.status not in {s.value for s in CONNECTED}):
-            raise WebhookRejected("this connector does not accept webhooks")
+            raise WebhookRejected(NOT_AUTHENTICATED)
         if len(body) > MAX_BODY_BYTES:
             raise WebhookRejected("the body is too large")
         if not nonce or len(nonce) > 120:
-            self._reject(connector, f"bad:{body_hash[:40]}", body_hash, "a nonce is required")
+            raise WebhookRejected(NOT_AUTHENTICATED)
         try:
             CredentialManager(self.db, self.box, self.scope).use_secret(
                 connector.id, SECRET_NAME,
@@ -125,7 +126,8 @@ class WebhookReceiver:
                                               signature=signature, now=now),
                 now=now)
         except (SignatureError, CredentialError):
-            self._reject(connector, f"bad:{body_hash[:40]}", body_hash, "the signature could not be verified")
+            # No row is written: nothing unauthenticated may grow the database.
+            raise WebhookRejected(NOT_AUTHENTICATED)
         replay_key = nonce
         if self.db.scalar(sa.select(IntegrationWebhookEvent.id).where(
                 IntegrationWebhookEvent.state_code == connector.state_code,
@@ -137,23 +139,38 @@ class WebhookReceiver:
         except WebhookRejected as error:
             self._record(connector, replay_key, True, WebhookStatus.REJECTED, body_hash, error.reason[:160])
             raise
-        hook = self._record(connector, replay_key, True, WebhookStatus.VERIFIED, body_hash,
-                            ts=datetime.fromtimestamp(int(timestamp), tz=now.tzinfo))
+        try:
+            with self.db.begin_nested():  # two identical nonces racing: the unique key lets one win
+                hook = self._record(connector, replay_key, True, WebhookStatus.VERIFIED, body_hash,
+                                    ts=datetime.fromtimestamp(int(timestamp), tz=now.tzinfo))
+        except sa.exc.IntegrityError as error:
+            raise WebhookRejected("this request was already received") from error
         clean, _ = strip_personal_fields(json.loads(body))
         self.db.add(IntegrationRawPayload(
             state_code=connector.state_code, webhook_event_id=hook.id,
             encrypted_payload=self.box.encrypt(canonical_json(clean).encode("utf-8")), payload_hash=body_hash,
             retain_until=now + timedelta(days=self.settings.integration_payload_retention_days)))
         store = EventStore(self.db, self.scope, self.box, self.settings)
-        created = duplicates = 0
+        dead_letters = DeadLetterQueue(self.db, self.scope, self.box)
+        created = duplicates = rejected = 0
         for observed in events:
-            result = store.record(observed, actor_identity=f"webhook:{connector.connector_code}",
-                                  verification=VerificationResult.SIGNATURE_VALID,
-                                  state_code=connector.state_code, now=now)
+            try:
+                with self.db.begin_nested():
+                    result = store.record(observed, actor_identity=f"webhook:{connector.connector_code}",
+                                          verification=VerificationResult.SIGNATURE_VALID,
+                                          state_code=connector.state_code, now=now)
+            except (LedgerError, ValueError, sa.exc.IntegrityError) as error:
+                # One bad event must not roll back the batch and the nonce: quarantine it, as the sync engine does.
+                dead_letters.add_record(
+                    connector, observed,
+                    reason_code="ledger_conflict" if isinstance(error, LedgerConflict) else "ledger_refused",
+                    reason=safe_message(error), verification=VerificationResult.SIGNATURE_VALID.value)
+                rejected += 1
+                continue
             if hook.ledger_event_id is None:
                 hook.ledger_event_id = result.event.id
             created += result.created
             duplicates += not result.created
         hook.status = WebhookStatus.PROCESSED.value
         self.db.flush()
-        return WebhookResult(hook, created, duplicates)
+        return WebhookResult(hook, created, duplicates, rejected)

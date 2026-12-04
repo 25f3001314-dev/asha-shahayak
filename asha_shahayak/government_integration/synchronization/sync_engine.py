@@ -151,6 +151,7 @@ class SyncEngine:
                 self.dead_letters.add_record(
                     connector, observed, reason_code=code, reason=safe_message(error),
                     sync_run_id=run.id, sync_job_id=job_id,
+                    verification=verification.value,
                 )
                 result.rejected += 1
                 continue
@@ -226,7 +227,12 @@ class SyncEngine:
         observed: ObservedEvent | None = self.dead_letters.payload(item)
         if observed is None:
             raise SyncRefused("this item has no record to replay")
-        verification = VerificationResult.ATTESTED if attested_by else VerificationResult.SCHEMA_VALID
+        stored = self.dead_letters.stored_verification(item)
+        verification = (
+            VerificationResult.ATTESTED if attested_by
+            else VerificationResult(stored) if stored in {VerificationResult.ATTESTED.value,
+                                                          VerificationResult.SCHEMA_VALID.value}
+            else VerificationResult.SCHEMA_VALID)
         self.store.record(
             observed, actor_identity=actor_identity, verification=verification,
             state_code=item.state_code, now=now,

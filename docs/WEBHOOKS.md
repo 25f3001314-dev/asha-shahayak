@@ -70,10 +70,14 @@ stripped before the body is stored (encrypted) and are never needed.
 | Answer | Meaning |
 |---|---|
 | 200 `{"accepted": n, "duplicates": m}` | Recorded. An event id seen before is a duplicate and adds nothing |
-| 401 | Refused: unknown or non-accepting connector, bad or stale signature, replayed nonce, malformed body. The reason never reveals a secret |
+| 401 | Refused: one generic answer for an unknown or non-accepting connector, bad or stale signature or missing nonce; a replayed nonce or malformed body (after authentication) has its own reason. The reason never reveals a secret |
 | 413 | Body too large |
 | 429 | Rate limit (`Retry-After` is set) |
 | 503 | Integration encryption is not configured |
 
-Accepted events are stored with verification `signature_valid`, mode `live`. Every call, accepted or
-refused, leaves a row in `integration_webhook_events`.
+Accepted events are stored with verification `signature_valid`, mode `live`. A call that passes
+authentication leaves a row in `integration_webhook_events`. A call that fails authentication (unknown
+or non-accepting connector, missing nonce, bad or stale signature) leaves no row and gets one generic
+401 ("the request could not be authenticated"). A signed event that the ledger refuses (for example a
+reused event id with different content) is quarantined in the dead-letter queue, counted as `rejected`
+in the answer, and does not undo the rest of the batch or the nonce.

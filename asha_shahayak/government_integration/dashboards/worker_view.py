@@ -21,7 +21,7 @@ from ...db.models import (
 from ..access import StateScope
 from ..tracking import StageState, Timeline, build_timeline
 from ..tracking.stages import NEGATIVE
-from .common import iso, rupees
+from .common import current_stage, iso, rupees
 
 DELAY_AFTER = timedelta(days=15)
 MAX_CLAIMS = 24
@@ -59,7 +59,7 @@ def _next_action(timeline: Timeline) -> tuple[int | None, str | None]:
              and s.state is not StageState.SYNTHETIC]
     if not known:
         return None, None
-    last = max(known, key=lambda s: s.number)
+    last = current_stage(known)
     if last.outcome in NEGATIVE:
         return last.number, (f"{STAGE_ROLE[last.number]} to review the {last.outcome} result. "
                              "Raise a grievance if you think it is wrong.")

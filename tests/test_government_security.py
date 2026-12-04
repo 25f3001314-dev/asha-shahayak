@@ -111,15 +111,15 @@ async def test_a_signed_webhook_is_accepted_once_and_a_replay_is_refused(client,
     make_live_connector(settings)
     body, headers = BODY, signed(BODY, "nonce-1")
     first = await client.post(HOOK_PATH, content=body, headers=headers)
-    assert first.status_code == 200 and first.json() == {"accepted": 1, "duplicates": 0}
+    assert first.status_code == 200 and first.json() == {"accepted": 1, "duplicates": 0, "rejected": 0}
     replay = await client.post(HOOK_PATH, content=body, headers=headers)
     assert replay.status_code == 401 and "already received" in replay.json()["detail"]
     redelivery = await post_hook(client)  # same event, new nonce: nothing added
-    assert redelivery.json() == {"accepted": 0, "duplicates": 1}
+    assert redelivery.json() == {"accepted": 0, "duplicates": 1, "rejected": 0}
     assert ledger_rows(settings) == 1
 
 
-async def test_webhook_refusals_leak_nothing_and_store_nothing(client, settings):
+async def test_unauthenticated_webhook_refusals_are_identical_and_store_nothing(client, settings):
     make_live_connector(settings)
     wrong_secret = await post_hook(client, secret="not-the-secret")
     wrong_path = await client.post(HOOK_PATH, content=BODY, headers=signed(BODY, "n2", path="/other"))
@@ -133,15 +133,16 @@ async def test_webhook_refusals_leak_nothing_and_store_nothing(client, settings)
         assert SECRET not in response.text and "Traceback" not in response.text
     assert ledger_rows(settings) == 0
     with session_scope(settings) as db:
-        rejected = db.scalars(sa.select(models.IntegrationWebhookEvent.status)).all()
-    assert rejected and set(rejected) == {"rejected"}
+        assert db.scalars(sa.select(models.IntegrationWebhookEvent.status)).all() == []  # nothing unauthenticated is stored
+    assert len({r.text for r in (wrong_secret, wrong_path, tampered, stale, no_headers, unknown, other_state)}) == 1
 
 
 async def test_a_connector_that_is_not_connected_does_not_accept_webhooks(client, settings):
     make_live_connector(settings, status=ConnectorStatus.CONFIGURED)
     response = await post_hook(client)
-    assert response.status_code == 401 and "does not accept" in response.json()["detail"]
-    assert ledger_rows(settings) == 0
+    assert response.status_code == 401 and ledger_rows(settings) == 0
+    with_secret = await post_hook(client, secret="not-the-secret")
+    assert response.text == with_secret.text  # same answer as a bad signature: no connector status oracle
 
 
 async def test_a_disabled_connector_does_not_accept_webhooks_even_if_its_status_says_connected(client, settings):

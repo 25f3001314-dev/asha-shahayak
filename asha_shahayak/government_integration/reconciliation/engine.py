@@ -225,11 +225,11 @@ class ReconciliationEngine:
         self.db.flush()
         return Outcome(record, review, False)
 
-    def _reconciled_event(self, event, claim, *, actor, verification, key, note, now=None):
+    def _reconciled_event(self, event, claim, *, actor, verification, key, note, now=None, carried=None):
         return self.ledger.append(
             event_type=LedgerEventType.RECONCILED, external_system=event.external_system,
             idempotency_key=key, actor_identity=actor, source_mode=event.source_mode,
-            raw_payload={"reconciled_ledger_event": str(event.id), "how": note},
+            raw_payload={"reconciled_ledger_event": str(event.id), "how": note, **(carried or {})},
             worker_id=claim.worker_id, claim_id=claim.id, external_reference=event.external_reference,
             new_status="reconciled", verification_result=verification,
             correlation_id=event.correlation_id, state_code=event.state_code, now=now,
