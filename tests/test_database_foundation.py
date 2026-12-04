@@ -134,7 +134,7 @@ def rejected(db: Session, change, errors=(IntegrityError,)) -> None:
 def test_migrations_create_every_table_at_the_head_revision(db):
     inspector = sa.inspect(db.get_bind())
     assert set(inspector.get_table_names()) - {"alembic_version"} == ALL_TABLES
-    assert db.scalar(sa.text("select version_num from alembic_version")) == "0008"
+    assert db.scalar(sa.text("select version_num from alembic_version")) == "0009"
 
 
 def test_models_and_migrations_have_not_drifted(db):

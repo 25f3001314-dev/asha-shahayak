@@ -31,6 +31,7 @@ from .storage import IntakeStore
 from .status import StatusStore
 from .tts import synthesize_hindi
 from .validator import safe_fallback, validate_reply
+from .government_integration.dashboards.voice_status import whatsapp_payment_stage_reply
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -391,6 +392,11 @@ def reply_context_for_text(
             re.escape(spoken_name), head, normalized_text, flags=re.IGNORECASE
         )
     claim = extract_claim(normalized_text)
+    if claim.activity is None and classify_intent(text) == "payment_stage":
+        # Answered from payment ledger events only, and only for an ASHA the registry bound to
+        # this phone. The demo/pre-resolved ID is not a verified binding, so it gets no records.
+        verified_asha_id = resolved_asha_id if registration_active and demo_asha_id is None else None
+        return whatsapp_payment_stage_reply(text, settings, verified_asha_id, receipt_id)
     if claim.activity is None and claim.month:
         heads = status_store.heads_for_month(claim.month, resolved_asha_id)
         if heads:

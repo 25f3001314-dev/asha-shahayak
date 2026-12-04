@@ -40,7 +40,7 @@ def validate_reply(reply_text: str, factset: FactSet) -> tuple[bool, list[str]]:
     allowed_amounts = _fact_values(
         factset,
         ("amount", "expected_amount", "reported_amount", "gap_amount",
-         "claimed_amount", "approved_amount"),
+         "claimed_amount", "approved_amount", "event_amount"),
     )
     for amount in sorted(amounts):
         if amount not in allowed_amounts:

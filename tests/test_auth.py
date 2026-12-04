@@ -284,18 +284,23 @@ def test_login_outcomes_are_audited_without_secrets(settings, make_user):
 
 # --- RBAC matrix --------------------------------------------------------------------------
 EXPECTED = {
-    Role.ASHA: {Permission.AUTH_SELF, Permission.CHAT_USE},
-    Role.ANM: {Permission.AUTH_SELF},
-    Role.MOIC: {Permission.AUTH_SELF},
+    Role.ASHA: {
+        Permission.AUTH_SELF, Permission.CHAT_USE, Permission.WORKER_PAYMENTS_VIEW,
+        Permission.WORKER_GRIEVANCE_RAISE,
+    },
+    Role.ANM: {Permission.AUTH_SELF, Permission.TRACKING_ANM},
+    Role.MOIC: {Permission.AUTH_SELF, Permission.TRACKING_MOIC},
     Role.BAM: {
         Permission.AUTH_SELF, Permission.PAYMENTS_IMPORT, Permission.PAYMENTS_ATTEST,
         Permission.LEDGER_READ, Permission.RECONCILE_VIEW, Permission.RECONCILE_RUN,
-        Permission.RECONCILE_RESOLVE,
+        Permission.RECONCILE_RESOLVE, Permission.TRACKING_BAM,
     },
-    Role.DISTRICT_OFFICER: {Permission.AUTH_SELF, Permission.LEDGER_READ, Permission.RECONCILE_VIEW},
+    Role.DISTRICT_OFFICER: {
+        Permission.AUTH_SELF, Permission.LEDGER_READ, Permission.RECONCILE_VIEW, Permission.TRACKING_REGION,
+    },
     Role.STATE_OFFICER: {
         Permission.AUTH_SELF, Permission.INTEGRATION_VIEW, Permission.LEDGER_READ,
-        Permission.RECONCILE_VIEW,
+        Permission.RECONCILE_VIEW, Permission.TRACKING_REGION,
     },
 }
 
