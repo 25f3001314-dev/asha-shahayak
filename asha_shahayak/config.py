@@ -18,6 +18,18 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("ASHA_DATABASE_URL", "DATABASE_URL"),
     )
     auto_migrate: bool = True
+    # Government integration layer. Comma-separated Fernet keys; the first encrypts, all
+    # decrypt (so a key can be rotated). Empty means encryption at rest is unavailable and
+    # the layer refuses to store a secret or a raw payload instead of storing it in clear.
+    integration_encryption_keys: SecretStr = Field(
+        SecretStr(""), validation_alias=AliasChoices("ASHA_INTEGRATION_ENCRYPTION_KEYS")
+    )
+    # Keyed-hash secret for beneficiary and PFMS identifiers (HMAC-SHA256). Separate from
+    # the encryption keys so rotating those does not change every stored hash.
+    integration_hash_key: SecretStr = Field(
+        SecretStr(""), validation_alias=AliasChoices("ASHA_INTEGRATION_HASH_KEY")
+    )
+    integration_payload_retention_days: int = 90
     registry_csv_path: str = "registry.csv"
     status_csv_path: str = "status.csv"
     confidence_high_threshold: float = 0.9

@@ -28,6 +28,15 @@ class Permission(StrEnum):
     # Vouch that an imported file really is an authoritative payment record. Only an
     # attested import can confirm a payment; the officer's name is stored with it.
     PAYMENTS_ATTEST = "payments:attest"
+    # Government integration layer. Held by ADMIN only until the routes that use them exist;
+    # officer roles are granted deliberately then. Always limited to the user's own state.
+    INTEGRATION_VIEW = "integration:view"  # connector status, sync runs, errors
+    INTEGRATION_MANAGE = "integration:manage"  # configuration and status changes
+    INTEGRATION_CREDENTIALS = "integration:credentials"  # store, rotate, revoke (never read)
+    LEDGER_READ = "integration:ledger_read"  # payment event history
+    LEDGER_WRITE = "integration:ledger_write"  # record or correct an event
+    IDENTITY_VIEW = "integration:identity_view"  # masked identity mappings
+    IDENTITY_MANAGE = "integration:identity_manage"  # propose, transfer, resolve conflicts
 
 
 _BLOCK_OFFICER = frozenset(
