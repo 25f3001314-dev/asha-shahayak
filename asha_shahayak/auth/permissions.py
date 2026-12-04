@@ -37,6 +37,11 @@ class Permission(StrEnum):
     LEDGER_WRITE = "integration:ledger_write"  # record or correct an event
     IDENTITY_VIEW = "integration:identity_view"  # masked identity mappings
     IDENTITY_MANAGE = "integration:identity_manage"  # propose, transfer, resolve conflicts
+    # Reconciliation of payment responses against claims. Viewing the review queue, running the
+    # engine, and deciding an item the engine would not decide are three separate grants.
+    RECONCILE_VIEW = "integration:reconcile_view"
+    RECONCILE_RUN = "integration:reconcile_run"
+    RECONCILE_RESOLVE = "integration:reconcile_resolve"  # needs a reason; always audited
 
 
 _BLOCK_OFFICER = frozenset(
@@ -56,11 +61,24 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     Role.ANM: frozenset({Permission.AUTH_SELF}),
     Role.BCPM: _BLOCK_OFFICER,
     Role.MOIC: frozenset({Permission.AUTH_SELF}),
+    # The BAM handles the financial record and the payment file, so the BAM reconciles.
     Role.BAM: frozenset(
-        {Permission.AUTH_SELF, Permission.PAYMENTS_IMPORT, Permission.PAYMENTS_ATTEST}
+        {
+            Permission.AUTH_SELF, Permission.PAYMENTS_IMPORT, Permission.PAYMENTS_ATTEST,
+            Permission.LEDGER_READ, Permission.RECONCILE_VIEW, Permission.RECONCILE_RUN,
+            Permission.RECONCILE_RESOLVE,
+        }
     ),
-    Role.DISTRICT_OFFICER: frozenset({Permission.AUTH_SELF}),
-    Role.STATE_OFFICER: frozenset({Permission.AUTH_SELF}),
+    # District and state officers read payment history and the review queue; they do not decide it.
+    Role.DISTRICT_OFFICER: frozenset(
+        {Permission.AUTH_SELF, Permission.LEDGER_READ, Permission.RECONCILE_VIEW}
+    ),
+    Role.STATE_OFFICER: frozenset(
+        {
+            Permission.AUTH_SELF, Permission.INTEGRATION_VIEW, Permission.LEDGER_READ,
+            Permission.RECONCILE_VIEW,
+        }
+    ),
     Role.ADMIN: frozenset(Permission),
 }
 

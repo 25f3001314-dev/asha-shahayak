@@ -436,12 +436,21 @@ def test_cross_state_reads_and_writes_return_nothing(db, box, cfg):
     assert ident_up.resolve(government_worker_id="G1", on=date(2026, 2, 1)).outcome == "resolved"
 
 
-def test_new_permissions_belong_to_admin_only_until_routes_exist():
+def test_integration_permissions_are_admin_plus_a_deliberate_officer_grant():
+    """Credentials, configuration and identity management stay admin only. Officers hold only the
+    read and reconciliation permissions granted in auth/permissions.py (see test_auth)."""
     new = {p for p in Permission if p.value.startswith("integration:")}
     assert new and new <= ROLE_PERMISSIONS[Role.ADMIN]
+    admin_only = {
+        Permission.INTEGRATION_MANAGE, Permission.INTEGRATION_CREDENTIALS, Permission.LEDGER_WRITE,
+        Permission.IDENTITY_VIEW, Permission.IDENTITY_MANAGE,
+    }
     for role, perms in ROLE_PERMISSIONS.items():
         if role is not Role.ADMIN:
-            assert not (new & perms), role
+            assert not (admin_only & perms), role
+    # Only the BAM may decide a review item; nobody below admin may run or resolve unless listed.
+    resolvers = {r for r, p in ROLE_PERMISSIONS.items() if Permission.RECONCILE_RESOLVE in p}
+    assert resolvers == {Role.ADMIN, Role.BAM}
 
 
 # --- identity mapping --------------------------------------------------------------------------

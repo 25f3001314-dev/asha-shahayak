@@ -26,7 +26,7 @@ exist here. The package is `asha_shahayak/`, so the V3 code goes in
 | Existing `connectors/` (mock, file import, ingest, routes) | Fully implemented, synthetic data and our own CSV template |
 | Existing payment tables and DB rules | Fully implemented |
 | `government_integration/` package: interface, registry, status rules, credentials, signing, identity mapping, event ledger, 18 tables (migration 0007) | **Implemented** (FEAT-002) |
-| UP mock and file-import connectors, sync engine, timeline, reconciliation | **Planned** (FEAT-003) |
+| UP mock and file-import adapters, transports, sync engine, job queue, timeline, reconciliation (migration 0008, section 13) | **Implemented** (FEAT-003) |
 | Worker dashboard, grievance by claim, Hindi voice status, officer dashboards | **Planned** (FEAT-004) |
 | PFMS, FAMS, eKavach, HFR, NPCI connector shells (documentation pending) | **Planned** (FEAT-005) |
 | Official sandbox or production connection | **Not possible today.** Waiting for government permission and technical documentation |
@@ -291,3 +291,59 @@ scoped to its source system, and the same value in two systems is two unrelated 
   one starts, pointing back through `transferred_from_id`. Lookup takes a date, so history stays
   correct.
 * **Provenance:** `record_provenance` writes one `data_provenance_records` row per imported field.
+
+## 13. Adapters, synchronisation, timeline and reconciliation (FEAT-003)
+
+**Adapters** (`adapters/`): UP ASHA Incentive Application (stages 1 and 2), BCPM MIS (stages 3 to 6)
+and the bank payment response. Each has a mock mode (synthetic, `is_synthetic`, never verified, skipped
+by reconciliation) and a file-import mode that reads this platform's own CSV template. The templates are
+not official government formats. LIVE mode has no implementation: `get_adapter(..., LIVE)` raises, and
+the live connector rows are seeded as `documentation_pending` (ASHA app, BCPM MIS) and
+`authorization_pending` (bank response). Connector codes: `<system>` (live), `<system>_file`,
+`<system>_mock`.
+
+**Transports** (`transports/`): `csv_importer` (whole-file validation), `xml_validator` (defusedxml, no
+DTD or entities), `sftp_client` (interface, in-memory fake, cursor-based `poll_new_files`, no SSH
+dependency), `rest_client` (timeout, retries with exponential backoff 0.5 s, 1 s, 2 s..., one token
+refresh, auth failures never retried, https only, refuses a connector that may not call out),
+`webhook_receiver` (HMAC over method, path, timestamp, nonce and body hash; nonce replay protection in
+`integration_webhook_events`; only for LIVE connectors in an authorised connected status), `file_exporter`
+(spreadsheet-formula safe). Webhooks are never assumed: no connector here uses one.
+
+**Synchronisation** (`synchronization/`): a database-backed queue (`sync_jobs`, `FOR UPDATE SKIP LOCKED`
+on PostgreSQL), no broker. `run_pending` is what a worker calls on a timer; `enqueue_due` schedules polls
+only where `poll_interval_minutes` is configured and the connector is allowed to contact out (file
+connectors are never polled). Retries use exponential backoff (default 30 s doubling to 1 h, 5 attempts);
+exhausted or non-retryable jobs and poison records land in `dead_letter_items` (encrypted body, replay or
+discard with a reason). Cursors advance only after the batch is stored. Re-importing a file is recognised
+by checksum and each event by its idempotency key. A connector with repeated failures moves to
+`sync_failed` and returns to its earlier connected status after a success. `freshness` and `sync_health`
+give last success, age, failure counts, open dead letters and pending jobs.
+
+**Timeline** (`tracking/`): eleven stages from ledger events. No evidence is `UNKNOWN`, never inferred
+from a neighbouring stage. `payment.confirmed` is true only for a verified (attested or signature valid),
+non-synthetic stage 10 success; approval and PFMS acceptance never set it. Synthetic-only evidence shows
+`SYNTHETIC`; real evidence wins over synthetic. Corrected events are not evidence. Data older than 48 hours
+is flagged stale with an `as_of` time. `payment_event_details` holds amount and references per event
+(the ledger itself has no amount column and is append-only).
+
+**Reconciliation** (`reconciliation/`): configurable weights over claim, transaction, batch, PFMS
+reference, worker, amount, period and date (connector code `reconciliation`, key `match_rules`). Automatic
+match needs a strong identifier, an identity score at the threshold with a clear lead, an equal amount,
+one payment for the claim, agreeing sources and an attested or signed source. Everything else becomes a
+`reconciliation_review_items` row with the reason (`uncertain_match`, `unmatched_response`,
+`partial_payment`, `amount_mismatch`, `multiple_payments`, `source_conflict`, `payment_failed`,
+`payment_returned`, `payment_reversed`, `unverified_source`, `delayed_response`, `amount_missing`).
+Duplicates are recorded as `duplicate` without a review. A person with `integration:reconcile_resolve`
+(BAM, admin) accepts (naming the claim) or rejects with a reason of at least 10 characters; this writes an
+audit event `integration.reconciliation.manual` and, for acceptance, a `reconciled` ledger event naming
+the officer. Reconciliation never changes a claim, a payment transaction or an existing ledger event.
+
+**Routes** (`/api/v1/integration`): connectors, health, file import (needs `payments:import`; attesting
+needs `payments:attest`), claim timeline, dead letters, reconciliation run, review queue and resolve. New
+permissions: `integration:reconcile_view`, `integration:reconcile_run`, `integration:reconcile_resolve`.
+Grants: BAM gets ledger read plus all three; district officer gets ledger read and reconcile view; state
+officer gets integration view, ledger read and reconcile view.
+
+**Test profile**: pytest marker `govint` (`pytest -m govint`), synthetic fixtures in
+`tests/fixtures/government/`, no network and no real endpoint.

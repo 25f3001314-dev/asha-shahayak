@@ -287,9 +287,16 @@ EXPECTED = {
     Role.ASHA: {Permission.AUTH_SELF, Permission.CHAT_USE},
     Role.ANM: {Permission.AUTH_SELF},
     Role.MOIC: {Permission.AUTH_SELF},
-    Role.BAM: {Permission.AUTH_SELF, Permission.PAYMENTS_IMPORT, Permission.PAYMENTS_ATTEST},
-    Role.DISTRICT_OFFICER: {Permission.AUTH_SELF},
-    Role.STATE_OFFICER: {Permission.AUTH_SELF},
+    Role.BAM: {
+        Permission.AUTH_SELF, Permission.PAYMENTS_IMPORT, Permission.PAYMENTS_ATTEST,
+        Permission.LEDGER_READ, Permission.RECONCILE_VIEW, Permission.RECONCILE_RUN,
+        Permission.RECONCILE_RESOLVE,
+    },
+    Role.DISTRICT_OFFICER: {Permission.AUTH_SELF, Permission.LEDGER_READ, Permission.RECONCILE_VIEW},
+    Role.STATE_OFFICER: {
+        Permission.AUTH_SELF, Permission.INTEGRATION_VIEW, Permission.LEDGER_READ,
+        Permission.RECONCILE_VIEW,
+    },
 }
 
 
