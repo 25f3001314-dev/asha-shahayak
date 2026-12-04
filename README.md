@@ -107,6 +107,18 @@ python seed_demo.py --database asha_shahayak.sqlite3
 
 A standalone browser test bot is in [`demo_test_bot/`](demo_test_bot).
 
+## V3: government payment transparency layer
+
+Branch `feature/v3-government-integration-layer` adds a layer that **observes** how an ASHA incentive payment moves through government systems. It never approves or initiates a payment.
+
+- **What it does:** an append-only payment event ledger, an eleven-stage payment timeline per claim, a reconciliation engine with a manual review queue, a worker payment dashboard and Hindi voice answer built only from recorded events, read-only officer views (ANM, BCPM, MOIC, BAM, district, state), claim-level grievances, and an administrator integration console. Each state is isolated.
+- **What is real:** **no government system is connected.** No connector is `SANDBOX_CONNECTED` or `PRODUCTION_CONNECTED`. The PFMS, FAMS, eKavach, HFR and NPCI adapters are `DOCUMENTATION_PENDING` because no interface specification was available (some sources were unreachable, so those APIs are not verified). Results from the bundled mock government server are **synthetic**. Real data enters only as files in this platform's own CSV template, optionally attested by a named officer.
+- **Approval is not payment.** A payment shows as confirmed only when a non-synthetic bank or payment response is verified. No event means "not available", never a guess.
+- **Run the integration tests:** `.venv/bin/python -m pytest -q -m govint` (synthetic fixtures, never a real endpoint).
+- **Read next:** [`GOVERNMENT_INTEGRATION_RESEARCH.md`](GOVERNMENT_INTEGRATION_RESEARCH.md), [`GOVERNMENT_CONNECTOR_ARCHITECTURE.md`](GOVERNMENT_CONNECTOR_ARCHITECTURE.md), [`UP_PAYMENT_INTEGRATION.md`](UP_PAYMENT_INTEGRATION.md), [`PFMS_INTEGRATION_SPEC.md`](PFMS_INTEGRATION_SPEC.md), [`FAMS_INTEGRATION_SPEC.md`](FAMS_INTEGRATION_SPEC.md), [`EKAVACH_INTEGRATION_SPEC.md`](EKAVACH_INTEGRATION_SPEC.md), [`PAYMENT_EVENT_MODEL.md`](PAYMENT_EVENT_MODEL.md), [`RECONCILIATION_ENGINE.md`](RECONCILIATION_ENGINE.md), [`INTEGRATION_SECURITY.md`](INTEGRATION_SECURITY.md), [`STATE_ONBOARDING_GUIDE.md`](STATE_ONBOARDING_GUIDE.md), [`CONNECTOR_DEVELOPER_GUIDE.md`](CONNECTOR_DEVELOPER_GUIDE.md), [`INTEGRATION_TEST_REPORT.md`](INTEGRATION_TEST_REPORT.md), [`docs/WEBHOOKS.md`](docs/WEBHOOKS.md), [`docs/LICENSE_ATTRIBUTION.md`](docs/LICENSE_ATTRIBUTION.md).
+- **For partners:** OpenAPI in `docs/openapi.json`, JSON schemas in `docs/schemas/`, CSV templates in `docs/templates/`, an example connector in `asha_shahayak/government_integration/examples/`, and tools in `tools/` (`export_contracts.py`, `mutation_check.py`, `perf_ledger.py`).
+- **Docker:** a `Dockerfile` and `docker-compose.yml` are provided but **were not built or run** (no Docker daemon was available where they were written). Review and build them before relying on them.
+
 ## Configuration
 
 Set these as environment variables only. Never commit them. See `.env.example`.
@@ -123,6 +135,8 @@ Set these as environment variables only. Never commit them. See `.env.example`.
 | `ASHA_LEGACY_OFFICER_TOKEN_ENABLED` | Set `false` to switch the shared token off |
 | `ASHA_API_KEY` | Machine API (`/v1/*`) key |
 | `ASHA_INTAKE_PAYLOAD_RETENTION_DAYS`, `ASHA_COMPLAINT_DRAFT_RETENTION_DAYS`, `ASHA_RETENTION_INTERVAL_HOURS` | Retention policy (30 / 7 days; run every 24 h, `0` = off). Run it by hand with `python -m asha_shahayak.cli retention --dry-run` |
+| `ASHA_INTEGRATION_ENCRYPTION_KEYS`, `ASHA_INTEGRATION_HASH_KEY` | V3 integration layer: Fernet key list for stored credentials and payloads, and the keyed-hash secret for identifiers. Without a key the layer refuses to store secrets |
+| `ASHA_INTEGRATION_PAYLOAD_RETENTION_DAYS`, `ASHA_INTEGRATION_RATE_LIMIT_PER_MINUTE` | Raw integration payload retention (90 days) and the in-process rate limit on the webhook, import and console endpoints (120 per minute, `0` = off; single process only) |
 | `ASHA_SESSION_SALT` | Salt for hashing phone numbers and session memory. **Without it WhatsApp registration, and therefore any record lookup, is off** |
 | `ASHA_SARVAM_API_KEY` | Speech-to-text and text-to-speech (optional) |
 | `ASHA_META_VERIFY_TOKEN`, `ASHA_META_ACCESS_TOKEN`, `ASHA_META_PHONE_NUMBER_ID`, `ASHA_META_APP_SECRET` | WhatsApp Cloud API webhook (optional) |
@@ -138,6 +152,7 @@ Without a Sarvam key, voice notes go to human callback. Text works without any e
 | `POST /api/v1/auth/login`, `/refresh`, `/logout`; `GET /api/v1/auth/me` | Sign in with a username and password; short-lived access token plus a rotating refresh token |
 | `GET/POST/PATCH /api/v1/admin/users` | User administration (admin only) |
 | `POST /api/v1/payments/import` | Load a payment-status CSV. Records evidence; only an *attested* import (a named officer vouches for it) can confirm a payment |
+| `/api/v1/integration/*`, `/api/v1/tracking/*`, `/api/v1/worker/*` | V3 integration, tracking and worker payment endpoints (signed-in, permission and state scoped). `POST /api/v1/integration/webhooks/{state}/{connector}` takes signed webhooks; see [`docs/WEBHOOKS.md`](docs/WEBHOOKS.md) |
 | `GET /chat` | Demo chat page (only when `ASHA_DEMO_ENABLED`; signed-in users only) |
 | `GET /dashboard`, `/dashboard/login` | Officer dashboard and sign-in page |
 | `POST /dashboard/registry`, `/dashboard/status`, `/dashboard/data` | Officer CSV uploads (signed-in, CSRF-protected) |
@@ -152,7 +167,9 @@ Full documentation: `/docs`.
 
 - `asha_shahayak/` application code (API, extraction, rules, FactSet, validator, ledger, dashboard, ASR/TTS, WhatsApp)
   - `auth/` sign-in, sessions, roles and permissions; `db/` platform models and engine; `migrations/` Alembic; `connectors/` mock and file-import payment sources; `retention.py`, `privacy.py`, `audit.py`
-- `docs/PLATFORM_FOUNDATION.md` the platform database, auth model, connectors, and what is not built yet
+- `asha_shahayak/government_integration/` the V3 layer (connectors, contracts, core, adapters, transports, synchronization, tracking, reconciliation, dashboards, states, mock_server, console, examples)
+- `docs/PLATFORM_FOUNDATION.md` the platform database, auth model, connectors, and what is and is not built; `docs/` also holds the OpenAPI file, JSON schemas, CSV templates and webhook notes
+- `tools/` development tools (contract export, mutation check, performance timing)
 - `data/` sample rate card and sample CSVs
 - `demo_test_bot/` standalone browser test bot
 - `tests/` automated tests

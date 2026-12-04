@@ -21,14 +21,14 @@ exist here. The package is `asha_shahayak/`, so the V3 code goes in
 
 ## 2. Implementation status (what exists, what is planned)
 
-| Part | State at the end of FEAT-001 |
+| Part | State at the end of FEAT-005 |
 |---|---|
 | Existing `connectors/` (mock, file import, ingest, routes) | Fully implemented, synthetic data and our own CSV template |
 | Existing payment tables and DB rules | Fully implemented |
 | `government_integration/` package: interface, registry, status rules, credentials, signing, identity mapping, event ledger, 18 tables (migration 0007) | **Implemented** (FEAT-002) |
 | UP mock and file-import adapters, transports, sync engine, job queue, timeline, reconciliation (migration 0008, section 13) | **Implemented** (FEAT-003) |
-| Worker dashboard, grievance by claim, Hindi voice status, officer dashboards | **Planned** (FEAT-004) |
-| PFMS, FAMS, eKavach, HFR, NPCI connector shells (documentation pending) | **Planned** (FEAT-005) |
+| Worker dashboard, grievance by claim, Hindi voice status, officer dashboards (migration 0009) | **Implemented** (FEAT-004) |
+| PFMS, FAMS, eKavach, HFR, NPCI adapters (documentation pending), mock government server, state profiles, integration console | **Implemented** (FEAT-005) |
 | Official sandbox or production connection | **Not possible today.** Waiting for government permission and technical documentation |
 
 ## 3. Connector status vocabulary
@@ -113,80 +113,64 @@ Adding a state later means adding `states/<code>/` and a row, with no change to 
 
 ## 6. Extend or add: decisions
 
-### 6.1 `payment_status_events` versus a new `payment_event_ledger`
+The first draft of this section proposed extending `payment_status_events` and `integration_logs`.
+FEAT-002 reversed that for the ledger and the sync run, for the reasons below. Section 11 lists the
+final table mapping; this section and section 7 agree with it.
 
-**Decision: extend `payment_status_events`. Do not add a second ledger table.**
-The spec's "payment event ledger" is this table.
+### 6.1 `payment_status_events` and the new `payment_event_ledger`
 
-Reasons:
+**Decision: add `payment_event_ledger` as a new table and link it to `payment_status_events`. Leave
+`payment_status_events` unchanged.**
 
-* It already is a ledger: append-only through triggers on SQLite and PostgreSQL, idempotent on
-  `(source, external_event_id)`, with the `mock_not_authoritative` and `file_import_needs_attester`
-  CHECKs, links to claim, batch and transaction, and an `integration_log_id`.
-* A second table would duplicate those rules and split "what happened" across two places, which
-  invites the exact inconsistency a transparency layer must avoid. Claim `paid_amount_paise` and
-  the ingest service already read this table.
-* Adding nullable columns is migration-safe for existing rows and tests. Append-only blocks UPDATE
-  and DELETE, not `ALTER TABLE ADD COLUMN`.
+* `payment_status_events` already is a ledger of payment confirmations: append-only by trigger,
+  idempotent on `(source, external_event_id)`, with the `mock_not_authoritative` and
+  `file_import_needs_attester` CHECKs that tie it to transaction confirmation. Claim
+  `paid_amount_paise` and the ingest service read it. Those rules stay exactly as they are.
+* The V3 ledger needs fields that do not belong in that table: previous and new status, a correction
+  link, a verification result, a payload hash, a correlation id, a globally unique idempotency key,
+  and an encrypted payload with retention. Adding them would give one table two jobs.
+* The new ledger carries no authority. It records what a source reported and points at
+  `payment_status_events` (`payment_status_event_id`) when the same fact also drives a
+  transaction. Whether something counts as paid is decided only by the existing transaction rules.
+  Two places can therefore not disagree about "paid": the ledger never says paid on its own account.
+* The new ledger is append-only by trigger on SQLite and PostgreSQL, like the old one.
 
-What changes in migration 0007+:
+### 6.2 `integration_logs` and the new `connector_sync_runs`
 
-* Add nullable columns: `state_code`, `connector_code`, `stage` (canonical stage), `external_status`
-  (the source's own wording, kept verbatim for audit), `payload_checksum`, `sync_run_id`.
-* Widen the `event_type` CHECK only if a canonical stage cannot be represented by the existing
-  values (`FAMS_REJECTED`, `PFMS_REJECTED` and friends already exist). Any widening is a new
-  migration that rebuilds the constraint on both databases.
-* Backfill `state_code` for existing rows with a default of `UP`, as the app is UP-first.
-* Existing triggers stay. A test proves UPDATE and DELETE are still refused after the migration.
+**Decision: add `connector_sync_runs` as a new table that points at `integration_logs`
+(`integration_log_id`). `integration_logs` is unchanged.**
 
-Trade-off accepted: a table that carries both generic and state-specific columns. The raw
-source-specific detail stays in the `payload` JSON, not in new columns.
+* A log row stays the record of one operation: counts, error code and message, request id,
+  idempotency key, source checksum, actor.
+* A run row holds what a log row does not: attempt number, next retry time, and the cursor before and
+  after, plus the connector and state it belongs to.
+* The existing mode CHECK and the `status` set on `integration_logs` are untouched, and
+  `payment_status_events.integration_log_id` keeps working.
 
-### 6.2 `integration_logs` versus a new `connector_sync_runs`
+### 6.3 What is not duplicated
 
-**Decision: extend `integration_logs`. The spec's "connector sync run" is one `integration_logs`
-row with `operation='sync'`.**
-
-Reasons:
-
-* It already holds what a run needs: connector, operation, mode, direction, status
-  (`started`, `success`, `partial`, `failed`), start and finish times, received, accepted and
-  rejected counts, error code and message, request id, idempotency key, source checksum, actor.
-* `payment_status_events.integration_log_id` already links events to the run that produced them.
-  A parallel table would need a second link and a migration of that foreign key.
-* Different needs are additive: a cursor or watermark, attempt number, next retry time, and state.
-
-What changes in migration 0007+:
-
-* Add nullable columns: `state_code`, `connector_config_id`, `attempt`, `next_retry_at`, `cursor`
-  (opaque text, no personal data), `duration_ms`.
-* Add an index on `(state_code, connector, started_at)`.
-* Keep the mode CHECK. The `status` set is unchanged; connector health uses the new status table,
-  not this one, so the two meanings never mix.
-
-**New tables are justified only where nothing existing fits.** The table list is below.
+Grievances stay in `grievances`, payment-level reconciliation stays in `reconciliation_records`
+(`payment_reconciliation_records` links to it), and existing tables are never altered by migration
+0007. New tables follow the repository conventions: `uuid_pk`, `UTCDateTime`, `JSONType`, closed
+enums with `check_in`, money as integer paise, append-only triggers where the table is evidence,
+hand-written migrations tested on both databases.
 
 ## 7. Tables for migration 0007 and later
 
-| Table | Purpose | Phase |
+The authoritative list, with the spec name of each table, is in section 11.2. In short:
+
+| Group | Tables | Migration |
 |---|---|---|
-| `states` | Registry of state codes, names, enabled flag | FEAT-002 |
-| `connector_configs` | One row per (state, system, mode): status (vocabulary above), endpoint reference, secret reference name, authorisation reference, approver, last health result, enabled | FEAT-002 |
-| `connector_status_history` | Append-only record of every status transition, who, why, evidence reference | FEAT-002 |
-| `identity_mappings` | Maps an external identifier hash (ASHA ID, beneficiary code, sanction number) to our `workers` or `claims`, per state and system. Hashes only, no raw identifiers beyond what `workers` holds | FEAT-002 |
-| `field_mappings` | Per state and system: external field to canonical field, with version and approver | FEAT-002 |
-| `import_files` | Registry of approved file imports: checksum, size, uploader, approver, state, parse result, quarantine flag. Content is not stored in the database | FEAT-003 |
-| `reconciliation_runs` | A run that groups existing `reconciliation_records`, with source, period and summary counts | FEAT-003 |
-| `webhook_receipts` | Verified inbound webhook calls (signature result, timestamp, replay key) before processing. Created only when a documented webhook exists | FEAT-005 |
-| `state_workflow_configs` | Per state stage list and which systems evidence which stage | FEAT-005 |
+| Connectors | `integration_connectors`, `connector_credentials_metadata`, `connector_status_history` (extra, append-only), `connector_sync_runs`, `connector_sync_cursors`, `state_connector_configurations` | 0007 |
+| Identity and mapping | `worker_identity_mappings`, `facility_identity_mappings`, `external_system_references`, `scheme_mappings` | 0007 |
+| External records | `external_activity_records`, `external_claim_records` | 0007 |
+| Ledger and evidence | `payment_event_ledger` (append-only), `integration_raw_payloads` (extra, expires), `data_provenance_records` (append-only), `integration_error_logs` (append-only), `integration_webhook_events` | 0007 |
+| Reconciliation | `payment_reconciliation_records` | 0007 |
+| Synchronisation, review and detail | `sync_jobs`, `dead_letter_items`, `payment_event_details`, `reconciliation_review_items` | 0008 |
+| Dashboards | no new table: adds a nullable `ledger_event_id` link to the existing `grievances` table | 0009 |
 
-Not new tables (existing ones are extended): payment events (`payment_status_events`), sync runs
-(`integration_logs`), grievances (`grievances`, add a claim link if missing), reconciliation
-results (`reconciliation_records`).
-
-Every new table follows the existing conventions: `uuid_pk`, `UTCDateTime`, `JSONType`, closed
-enums with `check_in`, money as integer paise, append-only triggers where the table is evidence,
-migrations written by hand and tested on both databases, and `test_models_and_migrations_have_not_drifted` green.
+Not new tables because an existing one already serves: `payment_status_events`, `integration_logs`,
+`reconciliation_records` and `grievances` are linked to, not duplicated or altered.
 
 ## 8. Connector contract
 

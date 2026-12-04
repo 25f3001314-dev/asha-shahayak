@@ -30,7 +30,7 @@ what is **not** built. Read the last two sections before relying on any of it.
 ## 2. Platform database (SQLAlchemy + Alembic)
 
 Lives in `ASHA_DATABASE_URL` (PostgreSQL) or, if empty, in the same SQLite file as the chatbot.
-Existing data is untouched; migrations only add tables. 37 tables in 7 revisions:
+Existing data is untouched; migrations only add tables, apart from one nullable link column on `grievances` (0009). 41 tables in 9 revisions:
 
 | Revision | Tables |
 |---|---|
@@ -41,6 +41,8 @@ Existing data is untouched; migrations only add tables. 37 tables in 7 revisions
 | 0005 | `integration_logs`, `payment_batches`, `payment_transactions`, `payment_status_events`, `reconciliation_records` |
 | 0006 | `grievances`, `grievance_events` |
 | 0007 | Government integration layer (18 tables, see below): `integration_connectors`, `connector_status_history`, `connector_credentials_metadata`, `connector_sync_runs`, `connector_sync_cursors`, `external_system_references`, `worker_identity_mappings`, `facility_identity_mappings`, `external_activity_records`, `external_claim_records`, `payment_event_ledger`, `integration_webhook_events`, `integration_raw_payloads`, `payment_reconciliation_records`, `integration_error_logs`, `state_connector_configurations`, `scheme_mappings`, `data_provenance_records` |
+| 0008 | `sync_jobs`, `dead_letter_items`, `payment_event_details`, `reconciliation_review_items` |
+| 0009 | Adds `grievances.ledger_event_id` (a grievance can name the payment event it is about) |
 
 ```bash
 python -m asha_shahayak.cli migrate          # or: alembic upgrade head
@@ -81,7 +83,10 @@ has a bug. Each has a test that runs on SQLite and on PostgreSQL.
 
 ## 3. Connectors (mock and file import only)
 
-`connectors/` is the only way payment information enters the platform.
+`connectors/` is the original, narrow path by which payment confirmations enter the platform. The V3
+government integration layer (`government_integration/`, see `GOVERNMENT_CONNECTOR_ARCHITECTURE.md`)
+builds on it and adds the event ledger, synchronisation and reconciliation. It still has no live
+connector.
 
 * `MOCK`: synthetic events, stamped `SYNTHETIC DEMONSTRATION DATA`. Cannot confirm a payment.
 * `FILE_IMPORT`: a CSV uploaded through `POST /api/v1/payments/import`. It is recorded as evidence.
@@ -112,27 +117,51 @@ import is logged (`integration_logs`) and audited; `paid_amount_paise` counts co
 | M-01 upload limits | Dashboard and import uploads are capped at 5 MiB. Row-level validation is unchanged |
 | Dependency lock | **Done.** Hash-pinned `requirements.lock` / `requirements-dev.lock`; installing from them gives a passing suite |
 
-## 5. Not built
+## 5. What V3 built, and what is not built
 
-Be clear about these before describing the system to anyone:
+### Built in V3 (government integration layer, branch `feature/v3-government-integration-layer`)
 
-* **No claim, approval or payment workflow.** The tables exist and are constrained, but no service
-  creates claims, calculates incentives, moves a claim through ANM -> BCPM -> MOIC -> BAM, or
-  creates payment batches. Importing a payment file therefore only works against claims and
-  payment transactions that already exist (today: in tests).
-* **No role dashboards** for ANM, BCPM-claims, MOIC, BAM, district or state, and no worker
-  dashboard beyond the existing chat.
-* **No live government integration of any kind.** No eKavach, BCPM MIS, FAMS, PFMS or bank
-  connector, and no official API specification or credentials exist in this repository.
+Everything below works on SQLite and PostgreSQL, is covered by tests, and uses **synthetic data or
+files an authorised officer provides in this platform's own template**. See
+`INTEGRATION_TEST_REPORT.md` for counts and `GOVERNMENT_CONNECTOR_ARCHITECTURE.md` for the design.
+
+* Connector interface, registry, status vocabulary with database-enforced rules, encrypted
+  credentials, request signing, state isolation, identity mapping, and an append-only payment event
+  ledger.
+* Adapters: UP mock and file import (ASHA Incentive App, BCPM MIS, bank response); FAMS, PFMS,
+  eKavach, HFR and NPCI adapters at `DOCUMENTATION_PENDING`; a mock government server; state profiles
+  (UP partly verified, five templates).
+* Transports (CSV, XML, SFTP with an in-memory fake, REST client with token refresh and backoff,
+  webhook receiver), a synchronisation engine with a job queue, retries, dead letters and freshness.
+* An eleven-stage payment timeline, a reconciliation engine with a manual review queue, worker and
+  officer payment dashboards, claim-level grievances, and Hindi voice status answers built from the
+  ledger.
+* An administrator integration console, a rate limiter, raw payload retention, an OpenAPI export,
+  JSON schemas, CSV templates and an example connector, and an unbuilt Dockerfile and compose file.
+
+### Still not built
+
+* **No live government integration of any kind.** No connector is `SANDBOX_CONNECTED` or
+  `PRODUCTION_CONNECTED`. No PFMS, FAMS, eKavach, HFR or NPCI interface is documented to this project,
+  and no credentials or authorisation exist. Mock server results are synthetic.
+* **No claim creation, incentive calculation, approval workflow or payment batch creation service.** The
+  tables exist and are constrained. The application observes payments and never initiates one.
+* **Dashboards for ANM, MOIC, BAM, district and state exist as read-only payment tracking views**, not as
+  approval or case-handling tools.
 * **No official rate card.** The only rates are the sample file, marked `SAMPLE_ONLY`.
+* **Official file formats and scheme or head codes** for any state.
 * **The chatbot's own tables are still SQLite-only** (`intake_requests`, `ledger_entries`,
   `complaints`, `asha_registry`, `officer_status`, ...). With `ASHA_DATABASE_URL` set, platform
   data is on PostgreSQL but the chatbot still writes to `ASHA_DATABASE_PATH`.
-* **The legacy registry/status data has no jurisdiction**, so the dashboard is one block's data
-  and only block-officer and admin roles may use it. State/district scoping needs those tables ported.
+* **The legacy registry/status data has no jurisdiction**, so that dashboard is one block's data
+  and only block-officer and admin roles may use it.
 * **The legacy `asha_registry` is not linked to `workers`.** Nothing copies one into the other.
-* **No multi-state registries or workflow configuration**, no grievance workflow service, no
-  background job runner, outbox or dead-letter queue.
-* **Not tested here:** Meta WhatsApp and Sarvam against their live services; browser behaviour
-  of the login and chat pages beyond what the HTTP tests and a curl smoke test cover; the GitHub
-  Actions workflow; load, accessibility and backup/restore.
+* **No durable outbox for WhatsApp webhook processing.** The V3 sync queue is database-backed, but
+  nothing in the application starts it: `enqueue_due` and `run_pending` are library functions, and no
+  CLI command, background task or worker process calls them. A deployment must add one. File imports
+  run synchronously when an officer uploads them.
+* **Rate limiting is in-process (single process).** Multi-process limits belong at the gateway.
+* **Not tested here:** any real government endpoint (never contacted); Meta WhatsApp and Sarvam
+  against their live services; the Docker image (no Docker daemon); the GitHub Actions workflow;
+  browser behaviour beyond HTTP tests and a curl smoke test; load beyond the small timing run in
+  `INTEGRATION_TEST_REPORT.md`; accessibility; backup and restore.

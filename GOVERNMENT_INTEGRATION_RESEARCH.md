@@ -210,10 +210,10 @@ The labels are the ones the product specification asks for. A capability can hav
 | FAMS and PFMS API, SFTP or webhook | | | | | Yes | Yes |
 | Bank and NPCI status | | | | | Yes | Yes |
 | HFR facility lookup | | | | | Yes | Yes |
-| Connector framework, state isolation, sync, dashboards, voice status (V3 phases 2 to 6) | Planned, see `GOVERNMENT_CONNECTOR_ARCHITECTURE.md` | | | | | |
+| Connector framework, state isolation, sync, reconciliation, dashboards, voice status (V3 phases 2 to 8) | Yes, see `GOVERNMENT_CONNECTOR_ARCHITECTURE.md` | Yes (mock adapters, mock government server) | Yes (our templates only) | | | |
 | Official sandbox or production connection | **None. No sandbox or production connection exists or is claimed.** | | | | | |
 
-This table is updated as each V3 phase lands. "Planned" means not yet built.
+Updated at the end of V3. Per-system detail is in `UP_PAYMENT_INTEGRATION.md`, `PFMS_INTEGRATION_SPEC.md`, `FAMS_INTEGRATION_SPEC.md` and `EKAVACH_INTEGRATION_SPEC.md`.
 
 ## 11. Open questions for the government owners
 
