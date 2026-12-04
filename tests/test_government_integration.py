@@ -63,6 +63,8 @@ from asha_shahayak.government_integration.status import (
 )
 from tests.test_database_foundation import add, make_claim, make_user, make_worker, rejected
 
+pytestmark = pytest.mark.govint
+
 NOW = datetime(2026, 12, 4, 10, 0, tzinfo=timezone.utc)
 UP, BR = StateScope.for_state("UP"), StateScope.for_state("BR")
 

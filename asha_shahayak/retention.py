@@ -18,6 +18,7 @@ from .auth.tokens import auth_is_configured
 from .complaints import ComplaintStore
 from .config import Settings
 from .db.engine import session_scope
+from .government_integration.retention import purge_expired_raw_payloads
 from .session import QueryMemory
 from .storage import IntakeStore
 
@@ -30,6 +31,7 @@ class RetentionReport:
     complaint_drafts_deleted: int = 0
     query_memory_deleted: int = 0
     auth_sessions_deleted: int = 0
+    integration_raw_payloads_deleted: int = 0
     dry_run: bool = False
 
     def as_dict(self) -> dict:
@@ -58,12 +60,16 @@ def run_retention(
             report.auth_sessions_deleted = AuthService(db, settings, clock=lambda: now).purge_old_sessions(
                 older_than=now - timedelta(days=settings.auth_session_retention_days)
             )
+            report.integration_raw_payloads_deleted = purge_expired_raw_payloads(db, now)
             record_audit(
                 db,
                 action="retention.run",
                 actor_label="system",
                 detail=report.as_dict(),
             )
+    elif auth_is_configured(settings):
+        with session_scope(settings) as db:
+            report.integration_raw_payloads_deleted = purge_expired_raw_payloads(db, now, dry_run=True)
     logger.info("retention %s: %s", "dry-run" if dry_run else "run", report.as_dict())
     return report
 

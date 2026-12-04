@@ -23,14 +23,17 @@ from ..db.models import Claim, IntegrationConnector
 from .access import StateScope
 from .adapters import FILE_ADAPTERS
 from .core.crypto import CryptoUnavailable, SecretBox
+from .rate_limit import rate_limited
 from .reconciliation import ReconciliationEngine, ReviewError, ReviewService
 from .service import ConnectorService
 from .synchronization import DeadLetterError, DeadLetterQueue, SyncEngine, SyncRefused, freshness, sync_health
 from .tracking import build_timeline, detect
+from .transports.webhook_receiver import WebhookReceiver, WebhookRejected
 from ..connectors.base import InvalidFile
 
 router = APIRouter(prefix="/api/v1/integration", tags=["integration"])
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
+WEBHOOK_MAX_BYTES = 256 * 1024
 _TRUE = {"true", "1", "yes", "on"}
 
 
@@ -104,7 +107,8 @@ class ImportResponse(BaseModel):
     attested: bool
 
 
-@router.post("/connectors/{connector_code}/import", response_model=ImportResponse)
+@router.post("/connectors/{connector_code}/import", response_model=ImportResponse,
+             dependencies=[Depends(rate_limited("import"))])
 async def import_file(
     connector_code: str,
     request: Request,
@@ -275,3 +279,52 @@ def resolve_review(
         except ReviewError as error:
             raise HTTPException(status.HTTP_409_CONFLICT, detail=str(error)) from error
         return {"id": str(item.id), "status": item.status, "decision": item.decision}
+
+
+# --- inbound webhooks -----------------------------------------------------------------------------------------
+class WebhookResponse(BaseModel):
+    accepted: int
+    duplicates: int
+
+
+@router.post("/webhooks/{state_code}/{connector_code}", response_model=WebhookResponse,
+             dependencies=[Depends(rate_limited("webhook"))], tags=["integration-webhook"])
+async def receive_webhook(state_code: str, connector_code: str, request: Request,
+                          settings: Annotated[Settings, Depends(get_settings)]) -> WebhookResponse:
+    """Inbound event delivery from a state system that really offers webhooks. There is no session:
+    the HMAC signature (headers X-Asha-Timestamp, X-Asha-Nonce, X-Asha-Signature over method, path,
+    timestamp, nonce and body hash) is the credential. Only a LIVE connector in an authorised connected
+    status accepts a call. Every refusal answers 401 with a reason that reveals no secret."""
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > WEBHOOK_MAX_BYTES:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="the body is too large")
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > WEBHOOK_MAX_BYTES:
+            raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="the body is too large")
+    box = _box(settings)
+    path, headers = request.url.path, request.headers
+
+    def work():
+        scope = StateScope.for_state(state_code)
+        with session_scope(settings) as db:  # commits the refusal record too, so do not raise inside
+            connector = db.scalar(scope.apply(
+                sa.select(IntegrationConnector).where(
+                    IntegrationConnector.connector_code == connector_code.strip().lower()),
+                IntegrationConnector).limit(1))
+            if connector is None:
+                return None, "this connector does not accept webhooks"
+            try:
+                result = WebhookReceiver(db, scope, box, settings).receive(
+                    connector, method=request.method, path=path, body=body,
+                    timestamp=headers.get("x-asha-timestamp", ""), nonce=headers.get("x-asha-nonce", ""),
+                    signature=headers.get("x-asha-signature", ""))
+            except WebhookRejected as refusal:
+                return None, refusal.reason
+            return result, None
+
+    result, reason = await run_in_threadpool(work)
+    if result is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail=reason)
+    return WebhookResponse(accepted=result.created, duplicates=result.duplicates)

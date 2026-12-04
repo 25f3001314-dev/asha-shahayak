@@ -30,6 +30,9 @@ class Settings(BaseSettings):
         SecretStr(""), validation_alias=AliasChoices("ASHA_INTEGRATION_HASH_KEY")
     )
     integration_payload_retention_days: int = 90
+    # Calls per minute per caller address on the webhook, import and console endpoints (0 = off).
+    # In-process only: see government_integration/rate_limit.py.
+    integration_rate_limit_per_minute: int = 120
     registry_csv_path: str = "registry.csv"
     status_csv_path: str = "status.csv"
     confidence_high_threshold: float = 0.9

@@ -22,11 +22,13 @@ from ..db.enums import CredentialKind
 from .access import StateAccessDenied
 from .console import ConsoleError, ConsoleService
 from .core.credential_manager import CredentialError
+from .rate_limit import rate_limited
 from .routes import _box, _scope
 from .status import StatusError
 from .transports.rest_client import HttpTransport, HttpxTransport
 
-router = APIRouter(prefix="/api/v1/integration/console", tags=["integration-console"])
+router = APIRouter(prefix="/api/v1/integration/console", tags=["integration-console"],
+                   dependencies=[Depends(rate_limited("console"))])
 page_router = APIRouter()
 Manage = Annotated[Principal, Depends(require_permission(Permission.INTEGRATION_MANAGE))]
 Credentials = Annotated[Principal, Depends(require_permission(Permission.INTEGRATION_CREDENTIALS))]
