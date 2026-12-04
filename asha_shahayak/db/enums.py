@@ -409,3 +409,23 @@ class WebhookStatus(StrEnum):
     VERIFIED = "verified"
     REJECTED = "rejected"
     PROCESSED = "processed"
+
+
+class SyncJobStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"  # failed this attempt; will be retried at run_after
+    DEAD = "dead"  # retries exhausted; an item is in the dead-letter queue
+
+
+class DeadLetterStatus(StrEnum):
+    OPEN = "open"
+    REPLAYED = "replayed"
+    DISCARDED = "discarded"
+
+
+class ReviewStatus(StrEnum):
+    OPEN = "open"
+    RESOLVED = "resolved"
+    DISMISSED = "dismissed"

@@ -23,7 +23,10 @@ from ..enums import (
     IdentityMappingStatus,
     IntegrationStatus,
     LedgerEventType,
+    DeadLetterStatus,
     PaymentReconciliationStatus,
+    ReviewStatus,
+    SyncJobStatus,
     SourceMode,
     VerificationResult,
     WebhookStatus,
@@ -691,3 +694,140 @@ class DataProvenanceRecord(Base):
     )
     imported_by: Mapped[str] = mapped_column(sa.String(120), nullable=False)
     imported_at: Mapped[datetime] = _created()
+
+
+class PaymentEventDetail(Base):
+    """The matchable facts of one ledger event (amount, references, period, date).
+
+    Kept beside the ledger row because the ledger is append-only and has no amount column.
+    One row per ledger event at most, also append-only."""
+
+    __tablename__ = "payment_event_details"
+    __table_args__ = (
+        sa.UniqueConstraint("ledger_event_id"),
+        sa.CheckConstraint("amount_paise IS NULL OR amount_paise >= 0", name="amount_non_negative"),
+        sa.Index("ix_payment_event_details_claim_ref", "state_code", "external_claim_ref"),
+        sa.Index("ix_payment_event_details_txn", "state_code", "external_transaction_id"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    state_code: Mapped[str] = _state()
+    ledger_event_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("payment_event_ledger.id"), nullable=False
+    )
+    amount_paise: Mapped[int | None] = mapped_column(sa.BigInteger)
+    asha_id: Mapped[str | None] = mapped_column(sa.String(40))
+    external_claim_ref: Mapped[str | None] = mapped_column(sa.String(160))
+    external_transaction_id: Mapped[str | None] = mapped_column(sa.String(160))
+    pfms_reference: Mapped[str | None] = mapped_column(sa.String(160))
+    batch_reference: Mapped[str | None] = mapped_column(sa.String(160))
+    period_year: Mapped[int | None] = mapped_column(sa.Integer)
+    period_month: Mapped[int | None] = mapped_column(sa.Integer)
+    transaction_date: Mapped[date | None] = mapped_column(sa.Date)
+
+
+class SyncJob(Base):
+    """A unit of background work in the database-backed job queue (no extra infrastructure).
+
+    Workers claim the oldest due job; a job whose lease expired is put back. Retries use
+    exponential backoff (`run_after`); a job out of attempts is DEAD and has a dead-letter item."""
+
+    __tablename__ = "sync_jobs"
+    __table_args__ = (
+        check_in("status", SyncJobStatus, "status_valid"),
+        sa.CheckConstraint("attempt >= 0 AND max_attempts >= 1", name="attempts_valid"),
+        sa.Index("ix_sync_jobs_due", "status", "run_after"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    state_code: Mapped[str] = _state()
+    connector_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("integration_connectors.id"), nullable=False
+    )
+    job_type: Mapped[str] = mapped_column(sa.String(24), nullable=False)
+    stream: Mapped[str] = mapped_column(sa.String(40), nullable=False)
+    status: Mapped[str] = mapped_column(
+        sa.String(10), nullable=False, default="queued", server_default="queued"
+    )
+    attempt: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=0, server_default="0")
+    max_attempts: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=5, server_default="5")
+    run_after: Mapped[datetime] = _created()
+    locked_by: Mapped[str | None] = mapped_column(sa.String(80))
+    locked_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    params: Mapped[dict | None] = mapped_column(JSONType)
+    last_error: Mapped[str | None] = mapped_column(sa.String(240))
+    created_at: Mapped[datetime] = _created()
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class DeadLetterItem(Base):
+    """A record or job that could not be processed. Nothing is dropped: it waits here for a
+    person to replay or discard it, with the reason."""
+
+    __tablename__ = "dead_letter_items"
+    __table_args__ = (
+        check_in("status", DeadLetterStatus, "status_valid"),
+        sa.CheckConstraint(
+            "status = 'open' OR (resolved_by_user_id IS NOT NULL AND resolution_reason IS NOT NULL)",
+            name="resolution_recorded",
+        ),
+        sa.Index("ix_dead_letter_items_state", "state_code", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    state_code: Mapped[str] = _state()
+    connector_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("integration_connectors.id"), nullable=False
+    )
+    sync_job_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid, sa.ForeignKey("sync_jobs.id"))
+    sync_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("connector_sync_runs.id")
+    )
+    item_key: Mapped[str] = mapped_column(sa.String(160), nullable=False)
+    reason_code: Mapped[str] = mapped_column(sa.String(60), nullable=False)
+    reason: Mapped[str] = mapped_column(sa.String(240), nullable=False)
+    encrypted_payload: Mapped[bytes | None] = mapped_column(sa.LargeBinary)
+    payload_hash: Mapped[str | None] = mapped_column(sa.String(64))
+    status: Mapped[str] = mapped_column(
+        sa.String(10), nullable=False, default="open", server_default="open"
+    )
+    created_at: Mapped[datetime] = _created()
+    resolved_by_user_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid, sa.ForeignKey("users.id"))
+    resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    resolution_reason: Mapped[str | None] = mapped_column(sa.String(240))
+
+
+class ReconciliationReviewItem(Base):
+    """A match the engine would not decide. Waits for an authorised person, who must give a
+    reason. Deciding changes this row and the reconciliation record, and writes an audit event."""
+
+    __tablename__ = "reconciliation_review_items"
+    __table_args__ = (
+        check_in("status", ReviewStatus, "status_valid"),
+        sa.CheckConstraint(
+            "status = 'open' OR (decided_by_user_id IS NOT NULL AND decision_reason IS NOT NULL "
+            "AND decided_at IS NOT NULL)",
+            name="decision_recorded",
+        ),
+        sa.UniqueConstraint("ledger_event_id"),
+        sa.Index("ix_reconciliation_review_items_state", "state_code", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    state_code: Mapped[str] = _state()
+    reconciliation_record_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("payment_reconciliation_records.id"), nullable=False
+    )
+    ledger_event_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.ForeignKey("payment_event_ledger.id"), nullable=False
+    )
+    reason_code: Mapped[str] = mapped_column(sa.String(40), nullable=False)
+    candidates: Mapped[list | None] = mapped_column(JSONType)
+    status: Mapped[str] = mapped_column(
+        sa.String(10), nullable=False, default="open", server_default="open"
+    )
+    decision: Mapped[str | None] = mapped_column(sa.String(16))
+    decision_reason: Mapped[str | None] = mapped_column(sa.String(240))
+    decided_by_user_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid, sa.ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    created_at: Mapped[datetime] = _created()

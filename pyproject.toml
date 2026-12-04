@@ -26,6 +26,7 @@ dependencies = [
     "psycopg[binary]>=3.2,<4",
     "PyJWT>=2.9,<3",
     "cryptography>=43,<52",
+    "defusedxml>=0.7.1,<1",
 ]
 
 [project.optional-dependencies]
@@ -43,6 +44,7 @@ testpaths = ["tests"]
 pythonpath = ["."]
 markers = [
     "postgres: needs a PostgreSQL server (set ASHA_TEST_DATABASE_URL)",
+    "govint: government integration profile; synthetic responses only, never a real endpoint",
 ]
 
 # demo_test_bot is imported by asha_shahayak.api, so it ships in the same wheel.
