@@ -173,30 +173,28 @@ class StatusStore:
             ).fetchall()
         return [(row["spoken_name"], row["head"]) for row in rows]
 
+    # Worker isolation lives here, at the data source: a lookup that does not name a
+    # worker returns nothing. It used to fall back to "the newest matching row of any
+    # ASHA", which handed one worker's payment record to an unidentified caller.
     def heads_for_month(self, month: str, asha_id: str | None = None) -> list[str]:
+        if not asha_id:
+            return []
         with self._connect() as db:
-            if asha_id:
-                rows = db.execute(
-                    "SELECT DISTINCT head FROM officer_status WHERE month = ? "
-                    "AND asha_id = ? ORDER BY head",
-                    (month, asha_id),
-                ).fetchall()
-            else:
-                rows = db.execute(
-                    "SELECT DISTINCT head FROM officer_status WHERE month = ? ORDER BY head",
-                    (month,),
-                ).fetchall()
+            rows = db.execute(
+                "SELECT DISTINCT head FROM officer_status WHERE month = ? "
+                "AND asha_id = ? ORDER BY head",
+                (month, asha_id),
+            ).fetchall()
         return [row["head"] for row in rows]
 
     def find(self, head: str, month: str, asha_id: str | None = None) -> dict | None:
+        if not asha_id:
+            return None
         with self._connect() as db:
-            query = (
+            row = db.execute(
                 "SELECT asha_id, month, head, claimed_amount, approved_amount, "
-                "stage, stage_date FROM officer_status WHERE head = ? AND month = ? "
-            )
-            params: tuple = (head, month)
-            if asha_id:
-                query += "AND asha_id = ? "
-                params += (asha_id,)
-            row = db.execute(query + "ORDER BY id DESC LIMIT 1", params).fetchone()
+                "stage, stage_date FROM officer_status "
+                "WHERE head = ? AND month = ? AND asha_id = ? ORDER BY id DESC LIMIT 1",
+                (head, month, asha_id),
+            ).fetchone()
         return dict(row) if row else None

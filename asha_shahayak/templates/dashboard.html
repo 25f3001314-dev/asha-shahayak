@@ -67,6 +67,13 @@
     <h1>Block Officer Dashboard</h1>
     <p class="subtitle">ASHA records, officer status updates, complaints and ledger activity</p>
     <p class="refreshed">Updates automatically every 20 seconds. Last refreshed: <span id="refreshed-at">just now</span></p>
+    <p class="refreshed">Signed in as <strong>{{ signed_in_as }}</strong>
+    {% if can_sign_out %}
+      <form method="post" action="/dashboard/logout" style="display:inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" style="min-height:28px;padding:2px 10px;margin-left:8px">Sign out</button>
+      </form>
+    {% endif %}</p>
   </header>
   <div class="steps">
     <p>How this works</p>
@@ -87,7 +94,8 @@
       {% for complaint in complaints %}
       <li>
         {{ complaint.complaint_id }}: {{ complaint.draft }}
-        <form class="reason-form" method="post" action="/dashboard/complaints/{{ complaint.complaint_id }}/reason?token={{ token }}">
+        <form class="reason-form" method="post" action="/dashboard/complaints/{{ complaint.complaint_id }}/reason">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <select name="reason_code">
             {% for code in reason_codes %}<option value="{{ code }}" {% if complaint.reason_code == code %}selected{% endif %}>{{ code }}</option>{% endfor %}
           </select>
@@ -123,7 +131,8 @@
     <p class="loaded"><strong>Currently loaded:</strong> {{ registry_ids|length }} ASHA registrations and {{ statuses|length }} payment status rows</p>
     <div id="upload-area">
       <p class="hint">Select both CSV files. A successful upload replaces the previous registry and working status data.</p>
-      <form id="upload-form" class="upload-form" method="post" enctype="multipart/form-data" action="/dashboard/data?token={{ token }}">
+      <form id="upload-form" class="upload-form" method="post" enctype="multipart/form-data" action="/dashboard/data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label>ASHA registry CSV
           <input type="file" name="registry_file" accept=".csv" required aria-label="ASHA registry CSV file">
         </label>
@@ -134,7 +143,8 @@
       </form>
       <p class="hint">Registry columns: <strong>asha_id, phone_number</strong>. Phone numbers are hashed and not stored. Uploading again replaces the current data.</p>
             <p class="hint">Use this when an ASHA changes her phone. Enter her ID and press Reset, so she can link a new phone.</p>
-      <form class="upload-form" method="post" action="/dashboard/registry/reset?token={{ token }}">
+      <form class="upload-form" method="post" action="/dashboard/registry/reset">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="text" name="asha_id" placeholder="ASHA-1" required aria-label="ASHA ID">
         <button type="submit">Reset ASHA binding</button>
       </form>
@@ -216,8 +226,6 @@ ASHA-217,march,home_visit,450,300,moic_pending,2026-03-30</pre>
 </main>
 <script>
 (function () {
-  var token = {{ token|tojson }};
-
   // The upload button stays faded until BOTH files are chosen.
   function syncUpload() {
     var form = document.getElementById("upload-form");
@@ -241,7 +249,7 @@ ASHA-217,march,home_visit,450,300,moic_pending,2026-03-30</pre>
 
   // After an upload the URL is /dashboard/data; switch to /dashboard so Reload never re-posts the files.
   if (window.history && history.replaceState && location.pathname !== "/dashboard") {
-    history.replaceState(null, "", "/dashboard?token=" + encodeURIComponent(token));
+    history.replaceState(null, "", "/dashboard");
   }
 
   // Success message: centred, visible for 2 seconds, then the upload options come back.
@@ -269,7 +277,9 @@ ASHA-217,march,home_visit,450,300,moic_pending,2026-03-30</pre>
     var files = document.querySelectorAll("input[type=file]");
     for (var i = 0; i < files.length; i++) { if (files[i].files && files[i].files.length) return; }
     try {
-      var response = await fetch("/dashboard", {cache: "no-store", headers: {"x-officer-token": token}});
+      // The sign-in cookie travels automatically; nothing secret is held in page script.
+      var response = await fetch("/dashboard", {cache: "no-store", credentials: "same-origin"});
+      if (response.status === 401) { location.href = "/dashboard/login"; return; }
       if (!response.ok) return;
       var fresh = new DOMParser().parseFromString(await response.text(), "text/html").querySelector("main.shell");
       var current = document.querySelector("main.shell");

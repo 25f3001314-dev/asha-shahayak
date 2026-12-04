@@ -7,8 +7,12 @@ name = "asha-shahayak"
 version = "0.1.0"
 description = "Safety-first payment claim intake for ASHA workers"
 requires-python = ">=3.11,<4.0"
+# Version ranges are the *tested* ranges. FastAPI is held to 0.115.x because
+# fastapi 0.165 + opentelemetry-api 1.46 raise a TypeError on every request.
+# Exact, hash-pinned versions live in requirements.lock / requirements-dev.lock.
 dependencies = [
-    "fastapi>=0.115,<1",
+    "fastapi>=0.115.14,<0.116",
+    "pydantic>=2.9,<3",
     "pydantic-settings>=2.6,<3",
     "rapidfuzz>=3.10,<4",
     "jinja2>=3.1,<4",
@@ -16,20 +20,34 @@ dependencies = [
     "pandas>=2.2,<3",
     "sarvamai>=0.1.36,<1",
     "uvicorn[standard]>=0.34,<1",
-    "python-multipart",
+    "python-multipart>=0.0.20,<1",
+    "sqlalchemy>=2.0.36,<2.1",
+    "alembic>=1.14,<2",
+    "psycopg[binary]>=3.2,<4",
+    "PyJWT>=2.9,<3",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "python-multipart>=0.0.20,<1",
     "pytest>=8.3,<9",
     "pytest-asyncio>=0.25,<1",
 ]
+
+[project.scripts]
+asha-admin = "asha_shahayak.cli:main"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "postgres: needs a PostgreSQL server (set ASHA_TEST_DATABASE_URL)",
+]
 
+# demo_test_bot is imported by asha_shahayak.api, so it ships in the same wheel.
 [tool.setuptools.packages.find]
-include = ["asha_shahayak*"]
+include = ["asha_shahayak*", "demo_test_bot*"]
+
+[tool.setuptools.package-data]
+asha_shahayak = ["templates/*.html", "migrations/*.mako"]
+demo_test_bot = ["index.html"]

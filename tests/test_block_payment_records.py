@@ -2,11 +2,29 @@ import pytest
 
 from asha_shahayak.config import Settings
 from asha_shahayak.factset import factset_from_result
+from asha_shahayak.registry import AshaRegistry
 from asha_shahayak.rules import calculate_amount, load_rate_cards
 from asha_shahayak.status import StatusStore
 from asha_shahayak.validator import validate_reply
 from asha_shahayak.whatsapp import reply_for_text
 from asha_shahayak.extraction import ExtractedClaim, extract_claim
+
+
+PHONE = "15550000001"
+
+
+def _bound_settings(database: str) -> Settings:
+    """Settings for a database where ASHA-1 is registered and her phone is bound.
+
+    A block record is only ever shown to a verified worker, so every test that expects
+    to see one has to register and bind first, exactly as a real ASHA does.
+    """
+    settings = Settings(database_path=database, session_salt="salt", _env_file=None)
+    AshaRegistry(database, "salt").import_csv(
+        f"asha_id,phone_number\nASHA-1,{PHONE}\n".encode()
+    )
+    reply_for_text("ASHA-1", "ASHA-bind", settings, PHONE)
+    return settings
 
 
 def _csv(stage: str, head: str = "vaccination") -> bytes:
@@ -29,8 +47,8 @@ def test_each_block_stage_is_reported_from_the_matching_record(tmp_path, stage):
     reply = reply_for_text(
         "टीकाकरण march count 3 amount 250",
         "ASHA-input",
-        Settings(database_path=database, session_salt="salt", _env_file=None),
-        "sender",
+        _bound_settings(database),
+        PHONE,
     )
 
     stage_text = {
@@ -42,7 +60,7 @@ def test_each_block_stage_is_reported_from_the_matching_record(tmp_path, stage):
     assert stage_text[stage] in reply
     facts = factset_from_result(
         {
-            "officer_status": store.find("vaccination", "march"),
+            "officer_status": store.find("vaccination", "march", asha_id="ASHA-1"),
             "expected_amount": 300,
             "gap": {"found": True, "rupees": 50},
         }
@@ -56,10 +74,10 @@ def test_no_block_row_is_explicit_and_offers_complaint_confirmation(tmp_path):
     store.import_csv(_csv("paid", head="home_visit"))
     store.add_alias("टीकाकरण", "vaccination")
     store.add_alias("vaccination", "vaccination")
-    settings = Settings(database_path=database, session_salt="salt", _env_file=None)
+    settings = _bound_settings(database)
 
     reply = reply_for_text(
-        "टीकाकरण march count 3 amount 250", "ASHA-input", settings, "sender"
+        "टीकाकरण march count 3 amount 250", "ASHA-input", settings, PHONE
     )
 
     assert "इस मद की प्रविष्टि ब्लॉक के रिकॉर्ड में नहीं मिली" in reply

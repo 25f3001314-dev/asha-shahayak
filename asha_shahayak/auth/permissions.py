@@ -1,0 +1,73 @@
+"""Roles and the permissions each one holds.
+
+Least privilege: a role gets only permissions for features that exist today. ANM, MOIC,
+BAM, district and state officers can sign in and see who they are, and nothing else,
+until the claim, approval and payment modules they act on are built. Adding a feature
+means adding its permission here and granting it deliberately.
+"""
+
+from enum import StrEnum
+
+from ..db.enums import Role
+
+
+class Permission(StrEnum):
+    AUTH_SELF = "auth:self"
+    CHAT_USE = "chat:use"
+    # Look up any ASHA ID in the chat. The legacy officer data carries no jurisdiction, so
+    # this is only safe for roles trusted with the whole block's data.
+    CHAT_ANY_WORKER = "chat:any_worker"
+    DASHBOARD_VIEW = "dashboard:view"
+    DASHBOARD_UPLOAD = "dashboard:upload"
+    DASHBOARD_REGISTRY_RESET = "dashboard:registry_reset"
+    DASHBOARD_REVIEW_COMPLAINTS = "dashboard:review_complaints"
+    SYSTEM_HEALTH_DETAIL = "system:health_detail"
+    USERS_MANAGE = "users:manage"
+    # Run a payment-status import (mock or file). Recording it does not confirm anything.
+    PAYMENTS_IMPORT = "payments:import"
+    # Vouch that an imported file really is an authoritative payment record. Only an
+    # attested import can confirm a payment; the officer's name is stored with it.
+    PAYMENTS_ATTEST = "payments:attest"
+
+
+_BLOCK_OFFICER = frozenset(
+    {
+        Permission.AUTH_SELF,
+        Permission.CHAT_USE,
+        Permission.CHAT_ANY_WORKER,
+        Permission.DASHBOARD_VIEW,
+        Permission.DASHBOARD_UPLOAD,
+        Permission.DASHBOARD_REGISTRY_RESET,
+        Permission.DASHBOARD_REVIEW_COMPLAINTS,
+    }
+)
+
+ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
+    Role.ASHA: frozenset({Permission.AUTH_SELF, Permission.CHAT_USE}),
+    Role.ANM: frozenset({Permission.AUTH_SELF}),
+    Role.BCPM: _BLOCK_OFFICER,
+    Role.MOIC: frozenset({Permission.AUTH_SELF}),
+    Role.BAM: frozenset(
+        {Permission.AUTH_SELF, Permission.PAYMENTS_IMPORT, Permission.PAYMENTS_ATTEST}
+    ),
+    Role.DISTRICT_OFFICER: frozenset({Permission.AUTH_SELF}),
+    Role.STATE_OFFICER: frozenset({Permission.AUTH_SELF}),
+    Role.ADMIN: frozenset(Permission),
+}
+
+# What the shared ASHA_OFFICER_TOKEN header grants: the old dashboard, nothing more.
+LEGACY_OFFICER_PERMISSIONS = frozenset(
+    {
+        Permission.DASHBOARD_VIEW,
+        Permission.DASHBOARD_UPLOAD,
+        Permission.DASHBOARD_REGISTRY_RESET,
+        Permission.DASHBOARD_REVIEW_COMPLAINTS,
+    }
+)
+
+
+def permissions_for(role: str | Role) -> frozenset[Permission]:
+    try:
+        return ROLE_PERMISSIONS[Role(role)]
+    except ValueError:
+        return frozenset()

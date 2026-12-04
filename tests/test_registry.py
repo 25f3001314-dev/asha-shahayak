@@ -121,7 +121,8 @@ async def test_dashboard_registry_upload_and_reset(tmp_path):
             transport=ASGITransport(app), base_url="http://test"
         ) as client:
             upload = await client.post(
-                "/dashboard/registry?token=officer-token",
+                "/dashboard/registry",
+                headers={"x-officer-token": "officer-token"},
                 files={
                     "file": (
                         "registry.csv",
@@ -131,7 +132,8 @@ async def test_dashboard_registry_upload_and_reset(tmp_path):
                 },
             )
             reset = await client.post(
-                "/dashboard/registry/reset?token=officer-token",
+                "/dashboard/registry/reset",
+                headers={"x-officer-token": "officer-token"},
                 data={"asha_id": "ASHA-7"},
             )
     finally:

@@ -11,13 +11,19 @@ from typing import Any
 from uuid import uuid4
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from asha_shahayak.config import Settings
+from asha_shahayak.auth.dependencies import authenticate_request, require_permission
+from asha_shahayak.auth.permissions import Permission
+from asha_shahayak.auth.principal import Principal
+from asha_shahayak.auth.routes import router as auth_router
+from asha_shahayak.config import Settings, get_settings
 from asha_shahayak.audio import to_wav_16k
 from asha_shahayak.factset import FactSet
+from asha_shahayak.middleware import RequestContextMiddleware
+from asha_shahayak.privacy import scrub_numbers
 from asha_shahayak.registry import AshaRegistry
 from asha_shahayak.status import StatusStore
 from asha_shahayak.storage import IntakeStore
@@ -30,8 +36,21 @@ from asha_shahayak.whatsapp import (
 
 ROOT = Path(__file__).resolve().parent
 settings = Settings()
+# The demo routes live on a router so the production app and this standalone app mount
+# exactly the same, equally protected, handlers.
+router = APIRouter()
 app = FastAPI(title="ASHA Shahayak Local Demo Bot")
 logger = logging.getLogger(__name__)
+
+OWN_ID_ONLY_REPLY = "आप सिर्फ़ अपनी ASHA ID की जानकारी देख सकती हैं।"
+SIGNED_IN_REPLY = "आप अपनी ID से जुड़ी हैं। भुगतान के बारे में पूछ सकती हैं।"
+
+
+def require_demo_enabled(settings: Settings = Depends(get_settings)) -> None:
+    """The chat demo is off unless the operator turns it on. 404, not 403: when it is
+    off the routes should look like they do not exist."""
+    if not settings.demo_enabled:
+        raise HTTPException(status_code=404, detail="Not Found")
 
 STT_URL = "https://api.sarvam.ai/speech-to-text"
 # saaras:v3 is Sarvam's current model; saarika:v2.5 is legacy and kept as a fallback.
@@ -169,6 +188,8 @@ def set_selected_asha_id(session_id: str | None, asha_id: str) -> None:
 
 
 def save_demo_message(payload: dict[str, Any]) -> tuple[str, bool]:
+    if isinstance(payload.get("text"), str):
+        payload = {**payload, "text": scrub_numbers(payload["text"])}
     return IntakeStore(settings.database_path, settings.receipt_prefix).save_or_get(
         source="ivr",
         external_message_id=f"demo-{uuid4().hex}",
@@ -286,13 +307,30 @@ def extract_asha_id(text: str, known_ids: set[str]) -> tuple[str | None, str]:
 
 
 def bot_response(
-    text: str, receipt_id: str, session_id: str | None = None
+    text: str,
+    receipt_id: str,
+    session_id: str | None = None,
+    *,
+    locked_asha_id: str | None = None,
 ) -> dict[str, Any]:
+    """`locked_asha_id` is set for a signed-in ASHA: she is identified by her account, so
+    she can only ever see her own record and cannot pick another ID."""
     original_text = text
     sender = f"demo-{session_id}" if session_id else "local-demo"
     known_ids = AshaRegistry(settings.database_path, settings.session_salt).ids()
     requested_id, remaining = extract_asha_id(text, known_ids)
-    selected = get_selected_asha_id(session_id)
+
+    if locked_asha_id:
+        selected = locked_asha_id
+        if requested_id is not None and requested_id != locked_asha_id:
+            # Same words whether or not that other ID exists, so IDs can't be probed.
+            return _plain_reply(original_text, receipt_id, selected, OWN_ID_ONLY_REPLY)
+        if requested_id is not None:
+            text, requested_id = remaining, None  # her own ID is redundant
+        if not text.strip():
+            return _plain_reply(original_text, receipt_id, selected, SIGNED_IN_REPLY)
+    else:
+        selected = get_selected_asha_id(session_id)
 
     if requested_id is None:
         if selected and is_payment_query(text):
@@ -319,13 +357,19 @@ def bot_response(
         else:
             reply, facts = safe_reply_context(remaining, receipt_id, selected, sender)
 
+    return _response_body(original_text, reply, receipt_id, selected, facts)
+
+
+def _response_body(
+    transcript: str, reply: str, receipt_id: str, asha_id: str | None, facts: FactSet
+) -> dict[str, Any]:
     return {
         "ok": True,
         "kind": "text",
-        "transcript": original_text,
+        "transcript": transcript,
         "reply": reply,
         "receipt_id": receipt_id,
-        "asha_id": selected,
+        "asha_id": asha_id,
         "facts": [
             {
                 "name": fact.name,
@@ -336,6 +380,12 @@ def bot_response(
             for fact in facts.all()
         ],
     }
+
+
+def _plain_reply(
+    transcript: str, receipt_id: str, asha_id: str | None, reply: str
+) -> dict[str, Any]:
+    return _response_body(transcript, reply, receipt_id, asha_id, FactSet())
 
 
 # --- Voice in (speech to text) ---------------------------------------------------
@@ -453,31 +503,65 @@ def _database_counts() -> dict[str, int | None]:
         return {"registry_count": None, "status_rows": None}
 
 
-@app.get("/", response_class=FileResponse)
-async def home() -> FileResponse:
+_demo_only = [Depends(require_demo_enabled)]
+_chat_user = Depends(require_permission(Permission.CHAT_USE))
+
+
+def _locked_asha_id(principal: Principal) -> str | None:
+    """None when the user may look up any worker; otherwise the one ID they are bound to."""
+    if principal.has(Permission.CHAT_ANY_WORKER):
+        return None
+    if not principal.asha_id:
+        raise HTTPException(
+            status_code=403, detail="this account is not linked to an ASHA ID"
+        )
+    return principal.asha_id
+
+
+def _scoped_session(principal: Principal, client_session: str | None) -> str:
+    """Conversation state is keyed by user *and* the browser's session ID, so one signed-in
+    person can never read or steer another person's conversation by guessing an ID."""
+    owner = principal.user_id.hex if principal.user_id else principal.username
+    return f"{owner}-{client_session or 'default'}"
+
+
+@router.get("/chat", include_in_schema=False, dependencies=_demo_only)
+async def chat_page() -> FileResponse:
+    # The page itself carries no data; every API call it makes needs a signed-in user.
     return FileResponse(ROOT / "index.html", headers={"Cache-Control": "no-store"})
 
 
-@app.get("/api/health")
-async def health() -> dict[str, Any]:
+@router.get("/api/health", include_in_schema=False, dependencies=_demo_only)
+async def health(
+    request: Request, config: Settings = Depends(get_settings)
+) -> dict[str, Any]:
+    """Anonymous callers learn only that the server is up. Nothing here reveals the
+    database location; counts and configuration flags need the health-detail permission."""
+    principal = await authenticate_request(request, config)
+    if principal is None:
+        return {"ok": True}
     has_key = bool(settings.sarvam_api_key)
-    return {
-        "ok": True,
-        "voice_transcription": has_key,
-        "voice_reply": has_key,
-        "ffmpeg": bool(shutil.which("ffmpeg")),
-        "session_salt_set": bool(settings.session_salt),
-        "database": settings.database_path,
-        **_database_counts(),
-    }
+    body: dict[str, Any] = {"ok": True}
+    if principal.has(Permission.CHAT_USE):
+        body.update(voice_transcription=has_key, voice_reply=has_key)
+    if principal.has(Permission.SYSTEM_HEALTH_DETAIL):
+        body.update(
+            ffmpeg=bool(shutil.which("ffmpeg")),
+            session_salt_set=bool(settings.session_salt),
+            **_database_counts(),
+        )
+    return body
 
 
-@app.post("/api/text")
-async def text_message(message: TextMessage, request: Request) -> dict[str, Any]:
-    session_id = session_id_from(request)
+@router.post("/api/text", dependencies=_demo_only)
+async def text_message(
+    message: TextMessage, request: Request, principal: Principal = _chat_user
+) -> dict[str, Any]:
+    locked = _locked_asha_id(principal)
+    session_id = _scoped_session(principal, session_id_from(request))
     receipt_id, _duplicate = save_demo_message({"type": "text", "text": message.text})
     try:
-        result = bot_response(message.text, receipt_id, session_id)
+        result = bot_response(message.text, receipt_id, session_id, locked_asha_id=locked)
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     except Exception as error:
@@ -501,15 +585,16 @@ def _voice_failure(receipt_id: str, error: VoiceError) -> dict[str, Any]:
     }
 
 
-@app.post("/api/voice")
-async def voice_message(request: Request) -> dict[str, Any]:
+@router.post("/api/voice", dependencies=_demo_only)
+async def voice_message(request: Request, principal: Principal = _chat_user) -> dict[str, Any]:
+    locked = _locked_asha_id(principal)
     audio = await request.body()
     if not audio:
         raise HTTPException(status_code=400, detail="Voice recording is empty")
     if len(audio) > MAX_AUDIO_BYTES:
         raise HTTPException(status_code=413, detail=VOICE_MESSAGES["too_long"])
     content_type = request.headers.get("content-type", "")
-    session_id = session_id_from(request)
+    session_id = _scoped_session(principal, session_id_from(request))
     receipt_id, _duplicate = save_demo_message(
         {"type": "audio", "content_type": content_type}
     )
@@ -523,7 +608,7 @@ async def voice_message(request: Request) -> dict[str, Any]:
         logger.exception("voice transcription crashed")
         return _voice_failure(receipt_id, VoiceError("service", type(error).__name__))
     try:
-        result = bot_response(transcript, receipt_id, session_id)
+        result = bot_response(transcript, receipt_id, session_id, locked_asha_id=locked)
     except Exception:
         logger.exception("voice reply crashed")
         return _voice_failure(receipt_id, VoiceError("service", "reply"))
@@ -532,7 +617,19 @@ async def voice_message(request: Request) -> dict[str, Any]:
     return result
 
 
+@app.get("/", response_class=FileResponse, dependencies=_demo_only)
+async def home() -> FileResponse:
+    return FileResponse(ROOT / "index.html", headers={"Cache-Control": "no-store"})
+
+
+# The standalone app serves the same guarded routes plus the sign-in API.
+app.add_middleware(RequestContextMiddleware)
+app.include_router(router)
+app.include_router(auth_router)
+
+
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("demo_test_bot.main:app", host="0.0.0.0", port=8010, reload=True)
+    # Loopback only. Expose it deliberately (reverse proxy + TLS) rather than by default.
+    uvicorn.run("demo_test_bot.main:app", host="127.0.0.1", port=8010, reload=True)

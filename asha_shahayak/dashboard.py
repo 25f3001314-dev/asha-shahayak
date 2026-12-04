@@ -1,52 +1,70 @@
-import secrets
+import logging
 import tempfile
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import FormData
+from starlette.datastructures import UploadFile as FormUpload
 
+from .audit import record_audit
+from .auth.dependencies import COOKIE_NAME, authenticate_request, require_permission
+from .auth.permissions import Permission
+from .auth.principal import Principal
+from .auth.service import AuthService
+from .auth.tokens import AuthError, AuthNotConfigured, auth_is_configured, csrf_token
 from .complaints import ComplaintStore
 from .config import Settings, get_settings
+from .db.engine import session_scope
+from .db.enums import SessionKind
 from .ledger import Ledger
 from .registry import AshaRegistry
 from .status import StatusStore
 
 
+logger = logging.getLogger(__name__)
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 router = APIRouter()
 NO_STORE = {"Cache-Control": "no-store, max-age=0"}
 REASON_CODES = ("missing_payment", "wrong_amount", "wrong_activity", "wrong_month", "other")
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+
+# Every state-changing route accepts the dashboard session cookie (with CSRF) or the
+# legacy officer-token header, and needs the permission it names.
+def _guard(permission: Permission):
+    return require_permission(permission, allow_cookie=True, allow_legacy_officer=True)
 
 
-def officer_token(request: Request, settings: Annotated[Settings, Depends(get_settings)]) -> str:
-    supplied = request.headers.get("x-officer-token") or request.query_params.get("token")
-    if not supplied or not secrets.compare_digest(
-        supplied.encode("utf-8"), settings.officer_token.encode("utf-8")
-    ):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="officer token required")
-    return supplied
-
-
-def render(request: Request, data: dict) -> HTMLResponse:
+def render(
+    request: Request, data: dict, template: str = "dashboard.html", status_code: int = 200
+) -> HTMLResponse:
     """Always render fresh: officers must never see a cached copy of the data."""
     message = data.get("message") or ""
     data["message_is_error"] = "error" in message.lower()
-    return templates.TemplateResponse(request, "dashboard.html", data, headers=NO_STORE)
+    return templates.TemplateResponse(
+        request, template, data, status_code=status_code, headers=NO_STORE
+    )
 
 
-def system_warnings(settings: Settings) -> list[str]:
+def system_warnings(settings: Settings, principal: Principal | None = None) -> list[str]:
     warnings = []
     if not settings.session_salt:
         warnings.append(
             "ASHA_SESSION_SALT is not set on the server, so the ASHA registry CSV "
             "cannot be uploaded and complaint confirmation is disabled."
         )
+    if principal is not None and principal.auth_method == "legacy_officer_token":
+        warnings.append(
+            "This request used the shared officer token, which identifies no person. "
+            "Create user accounts and turn the shared token off."
+        )
     return warnings
 
 
-def page_data(settings: Settings, token: str) -> dict:
+def page_data(settings: Settings, principal: Principal) -> dict:
     complaint_store = ComplaintStore(settings.database_path)
     ledger = Ledger(settings.database_path, settings.receipt_prefix)
     statuses = StatusStore(settings.database_path).all()
@@ -69,8 +87,13 @@ def page_data(settings: Settings, token: str) -> dict:
                 "stage_date": row.get("stage_date", ""),
             }
         )
+    uses_cookie = principal.auth_method == "cookie" and principal.session_id is not None
     return {
-        "token": token,
+        # Only cookie sessions need (and get) a CSRF token; header credentials aren't
+        # sent automatically by a browser, so they can't be forged cross-site.
+        "csrf_token": csrf_token(settings, principal.session_id) if uses_cookie else "",
+        "signed_in_as": principal.username,
+        "can_sign_out": uses_cookie,
         "complaints": complaint_store.confirmed(),
         "entries": ledger.entries(),
         "gaps": ledger.gaps(),
@@ -79,78 +102,225 @@ def page_data(settings: Settings, token: str) -> dict:
         "merged_rows": merged_rows,
         "has_uploaded_data": bool(statuses or registry_ids),
         "reason_codes": REASON_CODES,
-        "warnings": system_warnings(settings),
-        "database_path": settings.database_path,
+        "warnings": system_warnings(settings, principal),
         "message": None,
     }
 
 
-async def dashboard_page(
-    request: Request,
-    token: Annotated[str, Depends(officer_token)],
+async def read_form(request: Request) -> FormData:
+    return await request.form()
+
+
+async def read_upload(form: FormData, name: str) -> bytes:
+    upload = form.get(name)
+    if not isinstance(upload, FormUpload):
+        raise HTTPException(status_code=422, detail=f"{name} is required")
+    content = await upload.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413, detail=f"{name} is larger than {MAX_UPLOAD_BYTES // 2**20} MiB"
+        )
+    return content
+
+
+def _write_audit(
+    settings: Settings,
+    principal: Principal,
+    action: str,
+    resource_type: str | None,
+    resource_id: str | None,
+    detail: dict | None,
+) -> None:
+    with session_scope(settings) as db:
+        record_audit(
+            db,
+            action=action,
+            principal=principal,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            detail=detail,
+        )
+
+
+async def audit(
+    settings: Settings,
+    principal: Principal,
+    action: str,
+    *,
+    resource_type: str | None = None,
+    resource_id: str | None = None,
+    detail: dict[str, Any] | None = None,
+) -> None:
+    """Best-effort: a hiccup in the audit store is logged loudly but does not stop an
+    officer's upload. Revisit once every deployment runs the platform database."""
+    try:
+        await run_in_threadpool(
+            _write_audit, settings, principal, action, resource_type, resource_id, detail
+        )
+    except Exception:
+        logger.exception("audit write failed for action %s", action)
+
+
+# --- Sign in / out ---------------------------------------------------------------------
+def _login_context(settings: Settings, message: str | None = None) -> dict:
+    return {
+        "message": message,
+        "auth_ready": auth_is_configured(settings),
+    }
+
+
+async def login_page(
+    request: Request, settings: Annotated[Settings, Depends(get_settings)]
+) -> HTMLResponse | RedirectResponse:
+    principal = await authenticate_request(request, settings, allow_cookie=True)
+    if principal is not None:
+        return RedirectResponse("/dashboard", status_code=303)
+    return render(request, _login_context(settings), "login.html")
+
+
+def _sign_in(settings: Settings, username: str, password: str):
+    with session_scope(settings) as db:
+        return AuthService(db, settings).login(username, password, kind=SessionKind.DASHBOARD)
+
+
+async def login_submit(
+    request: Request, settings: Annotated[Settings, Depends(get_settings)]
+) -> HTMLResponse | RedirectResponse:
+    form = await read_form(request)
+    username, password = str(form.get("username") or ""), str(form.get("password") or "")
+    try:
+        pair = await run_in_threadpool(_sign_in, settings, username, password)
+    except AuthNotConfigured:
+        return render(
+            request,
+            _login_context(settings, "Error: sign-in is not configured on this server."),
+            "login.html",
+            status_code=503,
+        )
+    except AuthError:
+        # One message for every failure: unknown user, wrong password, locked, inactive.
+        return render(
+            request,
+            _login_context(settings, "Error: invalid username or password."),
+            "login.html",
+            status_code=401,
+        )
+    response = RedirectResponse("/dashboard", status_code=303)
+    response.headers.update(NO_STORE)
+    response.set_cookie(
+        COOKIE_NAME,
+        pair.access_token,
+        max_age=pair.expires_in,
+        httponly=True,  # not readable by page scripts, so XSS can't steal it
+        secure=settings.cookie_secure,
+        samesite="strict",  # not sent on cross-site requests
+        path="/dashboard",
+    )
+    return response
+
+
+def _sign_out(settings: Settings, principal: Principal) -> None:
+    if principal.session_id is not None:
+        with session_scope(settings) as db:
+            AuthService(db, settings).logout(principal.session_id, principal=principal)
+
+
+async def logout(
+    principal: Annotated[Principal, Depends(require_permission(Permission.AUTH_SELF, allow_cookie=True))],
     settings: Annotated[Settings, Depends(get_settings)],
+) -> RedirectResponse:
+    await run_in_threadpool(_sign_out, settings, principal)
+    response = RedirectResponse("/dashboard/login", status_code=303)
+    response.headers.update(NO_STORE)
+    response.delete_cookie(COOKIE_NAME, path="/dashboard")
+    return response
+
+
+# --- Dashboard -------------------------------------------------------------------------
+async def dashboard_page(
+    request: Request, settings: Annotated[Settings, Depends(get_settings)]
 ) -> HTMLResponse:
-    return render(request, page_data(settings, token))
+    principal = await authenticate_request(
+        request, settings, allow_cookie=True, allow_legacy_officer=True
+    )
+    if principal is None:
+        # 401 with the sign-in form: browsers show the form, API clients see the status.
+        return render(request, _login_context(settings), "login.html", status_code=401)
+    if not principal.has(Permission.DASHBOARD_VIEW):
+        raise HTTPException(status_code=403, detail="permission denied")
+    return render(request, page_data(settings, principal))
 
 
 async def save_reason(
     complaint_id: str,
-    reason_code: Annotated[str, Form()],
-    token: Annotated[str, Depends(officer_token)],
+    request: Request,
+    principal: Annotated[Principal, Depends(_guard(Permission.DASHBOARD_REVIEW_COMPLAINTS))],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> RedirectResponse:
+    form = await read_form(request)
+    reason_code = str(form.get("reason_code") or "")
     if reason_code not in REASON_CODES:
         raise HTTPException(status_code=422, detail="invalid reason code")
     try:
         ComplaintStore(settings.database_path).set_reason(complaint_id, reason_code)
     except KeyError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
-    return RedirectResponse(f"/dashboard?token={token}", status_code=303)
+    await audit(
+        settings, principal, "complaint.set_reason",
+        resource_type="complaint", resource_id=complaint_id, detail={"reason_code": reason_code},
+    )
+    return RedirectResponse("/dashboard", status_code=303)
 
 
 async def upload_status(
     request: Request,
-    file: UploadFile = File(...),
-    token: str = Depends(officer_token),
-    settings: Settings = Depends(get_settings),
+    principal: Annotated[Principal, Depends(_guard(Permission.DASHBOARD_UPLOAD))],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> HTMLResponse:
+    content = await read_upload(await read_form(request), "file")
+    outcome = {"result": "rejected"}
     try:
-        count = StatusStore(settings.database_path).import_csv(await file.read())
-        data = page_data(settings, token)
+        count = StatusStore(settings.database_path).import_csv(content)
+        data = page_data(settings, principal)
         data["message"] = f"{count} status rows stored"
+        outcome = {"result": "stored", "rows": count}
     except ValueError as error:
-        data = page_data(settings, token)
+        data = page_data(settings, principal)
         data["message"] = f"CSV error: {error}"
+    await audit(settings, principal, "upload.status", resource_type="status_csv", detail=outcome)
     return render(request, data)
 
 
 async def upload_registry(
     request: Request,
-    file: UploadFile = File(...),
-    token: str = Depends(officer_token),
-    settings: Settings = Depends(get_settings),
+    principal: Annotated[Principal, Depends(_guard(Permission.DASHBOARD_UPLOAD))],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> HTMLResponse:
+    content = await read_upload(await read_form(request), "file")
+    outcome = {"result": "rejected"}
     try:
         count = AshaRegistry(
             settings.database_path, settings.session_salt
-        ).import_csv(await file.read())
-        data = page_data(settings, token)
+        ).import_csv(content)
+        data = page_data(settings, principal)
         data["message"] = f"{count} ASHA registrations stored"
+        outcome = {"result": "stored", "rows": count}
     except ValueError as error:
-        data = page_data(settings, token)
+        data = page_data(settings, principal)
         data["message"] = f"Registration CSV error: {error}"
+    await audit(settings, principal, "upload.registry", resource_type="registry_csv", detail=outcome)
     return render(request, data)
 
 
 async def upload_dashboard_data(
     request: Request,
-    registry_file: UploadFile = File(...),
-    status_file: UploadFile = File(...),
-    token: str = Depends(officer_token),
-    settings: Settings = Depends(get_settings),
+    principal: Annotated[Principal, Depends(_guard(Permission.DASHBOARD_UPLOAD))],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> HTMLResponse:
-    registry_content = await registry_file.read()
-    status_content = await status_file.read()
+    form = await read_form(request)
+    registry_content = await read_upload(form, "registry_file")
+    status_content = await read_upload(form, "status_file")
+    outcome: dict[str, Any] = {"result": "rejected"}
     try:
         with tempfile.TemporaryDirectory() as directory:
             validation_path = str(Path(directory) / "validation.sqlite3")
@@ -166,34 +336,50 @@ async def upload_dashboard_data(
             f"Uploaded {registry_count} ASHA registrations and "
             f"{status_count} officer status rows"
         )
+        outcome = {"result": "replaced", "registry_rows": registry_count, "status_rows": status_count}
     except ValueError as error:
         message = f"CSV error: {error}"
-    data = page_data(settings, token)
+    data = page_data(settings, principal)
     data["message"] = message
+    await audit(settings, principal, "upload.replace_all", resource_type="dashboard_data", detail=outcome)
     return render(request, data)
 
 
 async def reset_registry(
-    asha_id: Annotated[str, Form()],
-    token: str = Depends(officer_token),
-    settings: Settings = Depends(get_settings),
+    request: Request,
+    principal: Annotated[Principal, Depends(_guard(Permission.DASHBOARD_REGISTRY_RESET))],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> RedirectResponse:
+    form = await read_form(request)
+    asha_id = str(form.get("asha_id") or "").strip()
+    if not asha_id:
+        raise HTTPException(status_code=422, detail="asha_id is required")
     try:
         AshaRegistry(settings.database_path, settings.session_salt).reset(asha_id)
     except KeyError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
-    return RedirectResponse(f"/dashboard?token={token}", status_code=303)
+    await audit(
+        settings, principal, "registry.reset_binding",
+        resource_type="asha", resource_id=asha_id.upper(),
+    )
+    return RedirectResponse("/dashboard", status_code=303)
 
 
 router.add_api_route("/dashboard", dashboard_page, methods=["GET"], response_class=HTMLResponse)
 router.add_api_route(
+    "/dashboard/login", login_page, methods=["GET"], response_class=HTMLResponse, response_model=None
+)
+router.add_api_route("/dashboard/login", login_submit, methods=["POST"], response_model=None)
+router.add_api_route("/dashboard/logout", logout, methods=["POST"], response_model=None)
+router.add_api_route(
     "/dashboard/complaints/{complaint_id}/reason",
     save_reason,
     methods=["POST"],
+    response_model=None,
 )
 router.add_api_route("/dashboard/status", upload_status, methods=["POST"])
 router.add_api_route("/dashboard/registry", upload_registry, methods=["POST"])
 router.add_api_route("/dashboard/data", upload_dashboard_data, methods=["POST"])
 router.add_api_route(
-    "/dashboard/registry/reset", reset_registry, methods=["POST"]
+    "/dashboard/registry/reset", reset_registry, methods=["POST"], response_model=None
 )

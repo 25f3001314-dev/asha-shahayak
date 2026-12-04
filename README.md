@@ -18,12 +18,15 @@ Built for the Hack for Social Cause hackathon (Healthcare & Wellbeing). Team Ary
 
 ## Try it in 2 minutes
 
-1. Open the Block Officer Dashboard (token-protected) and upload the two sample CSV files from [`data/sample_upload/`](data/sample_upload): `registry.csv` and `status.csv`.
-2. Open the chat page: <https://asha-shahayak.onrender.com/chat>
-3. Ask a question, for example `vaccination january count 3 amount 300`.
-4. The reply comes only from the uploaded record. If there is no evidence, the assistant says so.
+Sign-in is required: the dashboard and the chat both show real payment records, so neither is open to anonymous visitors. The chat is also **off unless `ASHA_DEMO_ENABLED=true`**.
 
-The API documentation is at <https://asha-shahayak.onrender.com/docs>. The demo runs on free hosting, so the first request can take up to a minute while the server wakes up.
+1. Start the server with the settings in [Run locally](#run-locally) and create a block-officer account (`python -m asha_shahayak.cli create-user --username officer --role bcpm`).
+2. Open `/dashboard`, sign in, and upload a registry CSV and a status CSV (the sample files are in [`data/`](data)).
+3. Create an ASHA account linked to one of the uploaded IDs, open `/chat` and sign in as her.
+4. Ask a question, for example `vaccination january count 3 amount 300`. She can only ever see her own record.
+5. The reply comes only from the uploaded record. If there is no evidence, the assistant says so.
+
+The API documentation is at `/docs`.
 
 ## How it works
 
@@ -42,7 +45,8 @@ Hindi voice note or text
 - **Output validator:** blocks any rupee amount, date or status in a reply that the evidence does not support. Blocked replies fall back to a safe text.
 - **Grievances:** a gap between expected and reported amounts creates a complaint draft. It is filed only after the ASHA confirms, and she receives a receipt ID. Receipts are recorded in a hash-chained ledger.
 - **Idempotency:** the external WhatsApp message ID is a unique key, so a replayed webhook never creates a second record.
-- **Privacy:** phone numbers are hashed with a salt and are not stored in plain text. Raw voice bytes are deleted after transcription. Session memory is salted, hashed and expires.
+- **Privacy:** phone numbers are hashed with a salt. The WhatsApp webhook's sender number and profile name are not stored; message content older than `ASHA_INTAKE_PAYLOAD_RETENTION_DAYS` (30) is removed, as are unconfirmed complaint drafts and expired conversation memory. Raw voice bytes are deleted after transcription.
+- **Worker isolation:** a payment record is only shown to the worker it belongs to. A sender who is not a verified, registered ASHA is told her identity is not verified and sees no block record.
 
 ## Officer dashboard
 
@@ -65,21 +69,31 @@ ASHA-101,january,vaccination,300,300,paid,2026-01-28
 - `month` is an English month name; amounts are whole numbers; `stage_date` is `YYYY-MM-DD` and may be empty.
 - `stage` is one of `anm_pending`, `moic_pending`, `bam_pending`, `paid` (ANM voucher pending, MOIC approval pending, BAM payment pending, payment complete).
 - The two files are validated together. A successful upload replaces the previous data. An invalid file leaves the existing data unchanged.
-- Access needs `ASHA_OFFICER_TOKEN`. Never put the token in source control, screenshots or slides.
+- Sign in at `/dashboard/login` with your own account. The session is an HttpOnly, SameSite=Strict cookie and every change needs a CSRF token that the page supplies; no secret appears in a URL or in the page.
+- The shared `ASHA_OFFICER_TOKEN` still works for scripts, but **only as an `x-officer-token` header** (a `?token=` in the URL is refused). It identifies no person, so prefer user accounts and set `ASHA_LEGACY_OFFICER_TOKEN_ENABLED=false` once you have them.
+- Every upload, reset and complaint-reason change is written to an audit trail with who did it.
 
 ## Run locally
 
 Requires Python 3.11+ and ffmpeg (with libopus) for voice conversion.
 
 ```bash
-python -m pip install -e '.[dev]'
-export ASHA_OFFICER_TOKEN=my-local-token
+# Reproducible install: exact, hash-checked versions (requirements-dev.lock adds the test tools)
+python -m pip install --require-hashes --no-deps -r requirements-dev.lock
+python -m pip install --no-deps -e .
+
+export ASHA_AUTH_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+export ASHA_SESSION_SALT="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+export ASHA_COOKIE_SECURE=false          # plain http on localhost only; keep it true in production
+export ASHA_DEMO_ENABLED=true            # the chat page; omit it to keep the chat off
+
+python -m asha_shahayak.cli create-user --username officer --role bcpm   # prompts for a password
 uvicorn asha_shahayak.api:app --reload
 ```
 
-Open `http://127.0.0.1:8000/chat` and `http://127.0.0.1:8000/dashboard?token=my-local-token`.
+Open `http://127.0.0.1:8000/dashboard` (and `/chat` if the demo is enabled) and sign in. On a host with no shell (for example a free tier), set `ASHA_BOOTSTRAP_ADMIN_USERNAME` and `ASHA_BOOTSTRAP_ADMIN_PASSWORD` once: the first administrator is created when the server starts and no users exist yet. Remove them afterwards.
 
-Run the tests:
+Run the tests (add `ASHA_TEST_DATABASE_URL=postgresql+psycopg://...` to also run them on PostgreSQL):
 
 ```bash
 python -m pytest
@@ -99,8 +113,17 @@ Set these as environment variables only. Never commit them. See `.env.example`.
 
 | Variable | Purpose |
 |---|---|
-| `ASHA_OFFICER_TOKEN` | Protects the officer dashboard |
-| `ASHA_SESSION_SALT` | Salt for hashing phone numbers and session memory |
+| `ASHA_AUTH_SECRET_KEY` | **Required for sign-in.** At least 32 characters; signs access tokens and CSRF tokens. Without it every login answers 503 |
+| `ASHA_COOKIE_SECURE` | Dashboard cookie is `Secure` (default `true`). Set `false` only for plain-http local runs |
+| `ASHA_DEMO_ENABLED` | Turns on `/chat`, `/api/text`, `/api/voice`, `/api/health` (default `false`) |
+| `ASHA_DATABASE_URL` | PostgreSQL (or other SQLAlchemy URL) for the platform tables. Empty = the SQLite file below |
+| `ASHA_DATABASE_PATH` | SQLite file for the chatbot's tables (and the platform tables when no URL is set) |
+| `ASHA_AUTO_MIGRATE` | Apply migrations on start (default `true`). Set `false` on multi-replica PostgreSQL and run `python -m asha_shahayak.cli migrate` as a release step |
+| `ASHA_OFFICER_TOKEN` | Legacy shared credential, `x-officer-token` header only |
+| `ASHA_LEGACY_OFFICER_TOKEN_ENABLED` | Set `false` to switch the shared token off |
+| `ASHA_API_KEY` | Machine API (`/v1/*`) key |
+| `ASHA_INTAKE_PAYLOAD_RETENTION_DAYS`, `ASHA_COMPLAINT_DRAFT_RETENTION_DAYS`, `ASHA_RETENTION_INTERVAL_HOURS` | Retention policy (30 / 7 days; run every 24 h, `0` = off). Run it by hand with `python -m asha_shahayak.cli retention --dry-run` |
+| `ASHA_SESSION_SALT` | Salt for hashing phone numbers and session memory. **Without it WhatsApp registration, and therefore any record lookup, is off** |
 | `ASHA_SARVAM_API_KEY` | Speech-to-text and text-to-speech (optional) |
 | `ASHA_META_VERIFY_TOKEN`, `ASHA_META_ACCESS_TOKEN`, `ASHA_META_PHONE_NUMBER_ID`, `ASHA_META_APP_SECRET` | WhatsApp Cloud API webhook (optional) |
 | `WA_REPLY=1` | Enables outgoing WhatsApp replies |
@@ -112,11 +135,14 @@ Without a Sarvam key, voice notes go to human callback. Text works without any e
 
 | Route | Purpose |
 |---|---|
-| `GET /chat` | Demo chat page |
-| `GET /dashboard` | Officer dashboard (token required) |
-| `POST /dashboard/registry`, `/dashboard/status`, `/dashboard/data` | Officer CSV uploads (token required) |
+| `POST /api/v1/auth/login`, `/refresh`, `/logout`; `GET /api/v1/auth/me` | Sign in with a username and password; short-lived access token plus a rotating refresh token |
+| `GET/POST/PATCH /api/v1/admin/users` | User administration (admin only) |
+| `POST /api/v1/payments/import` | Load a payment-status CSV. Records evidence; only an *attested* import (a named officer vouches for it) can confirm a payment |
+| `GET /chat` | Demo chat page (only when `ASHA_DEMO_ENABLED`; signed-in users only) |
+| `GET /dashboard`, `/dashboard/login` | Officer dashboard and sign-in page |
+| `POST /dashboard/registry`, `/dashboard/status`, `/dashboard/data` | Officer CSV uploads (signed-in, CSRF-protected) |
 | `POST /v1/intake` | Durably records a request and returns a receipt |
-| `POST /v1/reconcile` | Text claim -> extraction -> reconciliation -> gap trace |
+| `POST /v1/reconcile` | Text claim -> extraction -> reconciliation -> gap trace. Pass `asha_id` to also look up that worker's block record; without it none is looked up |
 | `POST /v1/complaints/{id}/decision` | Confirm or reject a complaint draft |
 | `GET/POST /webhooks/whatsapp` | WhatsApp Cloud API webhook (signed) |
 
@@ -125,6 +151,8 @@ Full documentation: `/docs`.
 ## Repository layout
 
 - `asha_shahayak/` application code (API, extraction, rules, FactSet, validator, ledger, dashboard, ASR/TTS, WhatsApp)
+  - `auth/` sign-in, sessions, roles and permissions; `db/` platform models and engine; `migrations/` Alembic; `connectors/` mock and file-import payment sources; `retention.py`, `privacy.py`, `audit.py`
+- `docs/PLATFORM_FOUNDATION.md` the platform database, auth model, connectors, and what is not built yet
 - `data/` sample rate card and sample CSVs
 - `demo_test_bot/` standalone browser test bot
 - `tests/` automated tests
@@ -135,7 +163,7 @@ Full documentation: `/docs`.
 
 - Pilot with real ASHA workers and a block office; test Hindi/Awadhi speech accuracy.
 - Replace the sample rate card with the verified UP incentive schedule and connect real payment records.
-- Verified WhatsApp Business number, IVR for basic phones, Bhashini as an alternative speech provider, PostgreSQL.
+- Verified WhatsApp Business number, IVR for basic phones, Bhashini as an alternative speech provider. Port the chatbot's own tables to PostgreSQL (the platform tables already support it).
 
 ## License
 
