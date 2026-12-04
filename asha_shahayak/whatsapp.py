@@ -23,6 +23,7 @@ from .dates import format_date
 from .extraction import ExtractedClaim, extract_claim
 from .factset import FactSet, factset_from_result
 from .intent import classify_intent, intent_reply
+from .privacy import minimize_whatsapp_message
 from .session import QueryMemory, sender_hash
 from .reconciliation import reconcile_saved_text
 from .registry import AshaRegistry
@@ -174,6 +175,11 @@ REGISTRATION_PROMPT = "पहली बार register करने के ल�
 REGISTRATION_REJECTED = (
     "ये ASHA ID इस नंबर से match नहीं हुई, कृपया अपने block/ANM से संपर्क करें।"
 )
+# Said instead of any block record when the sender is not a verified ASHA. It avoids the
+# status words the reply validator watches for, because it states no status at all.
+IDENTITY_UNVERIFIED_NOTE = (
+    "आपकी पहचान सत्यापित नहीं है, इसलिए ब्लॉक का रिकॉर्ड नहीं देखा गया।"
+)
 
 
 def build_reply(result: dict, receipt_id: str) -> str:
@@ -230,6 +236,8 @@ def build_reply(result: dict, receipt_id: str) -> str:
             )
     elif result.get("officer_status_checked"):
         lines.append("इस मद की प्रविष्टि ब्लॉक के रिकॉर्ड में नहीं मिली।")
+    elif result.get("identity_unverified"):
+        lines.append(IDENTITY_UNVERIFIED_NOTE)
     return " ".join(lines)
 
 
@@ -384,7 +392,7 @@ def reply_context_for_text(
         )
     claim = extract_claim(normalized_text)
     if claim.activity is None and claim.month:
-        heads = status_store.heads_for_month(claim.month)
+        heads = status_store.heads_for_month(claim.month, resolved_asha_id)
         if heads:
             options = " ".join(
                 f"{index}. {head}" for index, head in enumerate(heads, 1)
@@ -521,7 +529,12 @@ async def process_message(
     receipt_id, duplicate, _ = store.save_or_get(
         source="whatsapp",
         external_message_id=message_id,
-        payload_json=json.dumps(payload, ensure_ascii=False, sort_keys=True),
+        # Not the raw webhook: that holds the sender's number and profile name.
+        payload_json=json.dumps(
+            minimize_whatsapp_message(message, settings.session_salt),
+            ensure_ascii=False,
+            sort_keys=True,
+        ),
     )
     if duplicate and store.status_for(message_id) == "processed":
         return

@@ -86,6 +86,19 @@ class QueryMemory:
             "receipt_id": row[2],
         }
 
+    def purge_expired(self, *, dry_run: bool = False) -> int:
+        """Remove entries past their TTL. Until now they were only removed when the same
+        sender asked again, so an inactive sender's record stayed indefinitely."""
+        cutoff = (self.clock().astimezone(timezone.utc) - self.ttl).isoformat()
+        with self._connect() as database:
+            if dry_run:
+                return database.execute(
+                    "SELECT COUNT(*) FROM confirmed_queries WHERE confirmed_at < ?", (cutoff,)
+                ).fetchone()[0]
+            return database.execute(
+                "DELETE FROM confirmed_queries WHERE confirmed_at < ?", (cutoff,)
+            ).rowcount
+
     def clear(self, sender: str) -> None:
         with self._connect() as database:
             database.execute(

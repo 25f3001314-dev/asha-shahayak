@@ -265,7 +265,10 @@ def test_adapter_uses_existing_meta_settings():
     assert settings.meta_graph_version == "v21.0"
 
 
-def test_asha_meta_environment_verifies_webhook(monkeypatch):
+def test_asha_meta_environment_verifies_webhook(monkeypatch, tmp_path):
+    # The app lifespan migrates the platform database, so keep it off the working directory.
+    monkeypatch.setenv("ASHA_DATABASE_PATH", str(tmp_path / "lifespan.sqlite3"))
+    monkeypatch.setenv("ASHA_RETENTION_INTERVAL_HOURS", "0")
     for name in (
         "WHATSAPP_ACCESS_TOKEN",
         "WHATSAPP_PHONE_NUMBER_ID",

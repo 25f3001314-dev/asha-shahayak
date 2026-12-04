@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in - Block officer dashboard</title>
+  <style>
+    :root { --ink:#172033; --muted:#667085; --line:#dfe5ee; --primary:#1769aa; --primary-dark:#0f4f82; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; display:grid; place-items:center; color:var(--ink); background:#f4f7fb; font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+    main { width:min(400px,calc(100% - 32px)); background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:0 2px 8px rgb(23 32 51 / 5%); padding:28px; }
+    h1 { font-size:1.4rem; margin:0 0 4px; }
+    p { margin:0 0 16px; color:var(--muted); }
+    label { display:block; font-weight:600; margin:14px 0 4px; }
+    input { width:100%; min-height:42px; border:1px solid #c9d2df; border-radius:7px; padding:8px 10px; font:inherit; }
+    button { width:100%; margin-top:20px; min-height:42px; border:0; border-radius:7px; background:var(--primary); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+    button:hover { background:var(--primary-dark); }
+    .error { background:#fdecec; border:1px solid #f4b4b4; border-radius:8px; color:#9b1c1c; padding:10px 14px; margin:0 0 8px; }
+    .warning { background:#fff6e0; border:1px solid #f3d38b; border-radius:8px; color:#7a4b00; padding:10px 14px; margin:0 0 8px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Block Officer Dashboard</h1>
+  <p>Sign in with your own account.</p>
+  {% if message %}<p class="error" role="alert">{{ message }}</p>{% endif %}
+  {% if not auth_ready %}<p class="warning" role="alert">Sign-in is not set up on this server (ASHA_AUTH_SECRET_KEY is missing).</p>{% endif %}
+  <form method="post" action="/dashboard/login" autocomplete="on">
+    <label for="username">Username</label>
+    <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" required autofocus>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button type="submit">Sign in</button>
+  </form>
+</main>
+</body>
+</html>

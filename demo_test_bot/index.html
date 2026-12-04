@@ -32,6 +32,10 @@
     #speakToggle.on{background:#1a73e8}
     button:disabled{opacity:.5;cursor:not-allowed}
     .msg .play{background:#e7f4f1;border-radius:14px;color:#075e54;display:block;font-size:.9rem;height:auto;margin:8px 0 0;padding:5px 12px;width:auto}
+    .login{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+    .login[hidden]{display:none}
+    .login input{padding:10px;border:1px solid #bbc3d0;border-radius:8px;font:inherit}
+    .login button{border-radius:8px;width:auto;height:auto;padding:10px 16px;font-size:1rem;margin:0;background:#075e54;color:#fff}
     .recording{animation:pulse 1s infinite}
     @keyframes pulse{50%{opacity:.55}}
     @media (max-width:600px){
@@ -58,6 +62,12 @@
   <div class="chat-body">
   <p class="hint">बोलकर या लिखकर अपनी समस्या भेजिए। पहले अपनी ID बताइए, जैसे “ASHA-106”।</p>
   <section id="chat" aria-live="polite"><div class="msg bot">नमस्ते। मैं ASHA Shahayak हूँ।<br><small>उदाहरण: ASHA-106, फिर “इसका पेमेंट बताओ”</small></div></section>
+  <form id="loginForm" class="login" hidden>
+    <p class="hint">पहले sign in करें। Username और password आपको अपने block officer से मिलेंगे।</p>
+    <input id="loginUser" autocomplete="username" autocapitalize="none" placeholder="username" required>
+    <input id="loginPass" type="password" autocomplete="current-password" placeholder="password" required>
+    <button id="loginBtn" type="submit">Sign in</button>
+  </form>
   <div class="composer">
   <div class="text-composer">
   <textarea id="text" rows="3" placeholder="अपना message लिखें..."></textarea>
@@ -124,6 +134,69 @@ speakToggle.onclick = () => {
 
 function setStatus(value) { statusEl.textContent = value; }
 
+// --- Sign in -----------------------------------------------------------------------
+// Short-lived access token + a refresh token, both for this browser tab only.
+const loginForm = document.querySelector("#loginForm");
+let accessToken = "", refreshToken = "";
+try {
+  accessToken = sessionStorage.getItem("asha_access") || "";
+  refreshToken = sessionStorage.getItem("asha_refresh") || "";
+} catch (e) {}
+
+function saveTokens(data) {
+  accessToken = data.access_token || "";
+  refreshToken = data.refresh_token || "";
+  try {
+    sessionStorage.setItem("asha_access", accessToken);
+    sessionStorage.setItem("asha_refresh", refreshToken);
+  } catch (e) {}
+}
+function clearTokens() {
+  accessToken = ""; refreshToken = "";
+  try { sessionStorage.removeItem("asha_access"); sessionStorage.removeItem("asha_refresh"); } catch (e) {}
+}
+function showLogin(show) {
+  loginForm.hidden = !show;
+  if (show) setStatus("Sign in करें");
+}
+async function tryRefresh() {
+  if (!refreshToken) return false;
+  try {
+    const response = await fetch("/api/v1/auth/refresh", {
+      method: "POST",
+      headers: {"content-type": "application/json"},
+      body: JSON.stringify({refresh_token: refreshToken})
+    });
+    if (!response.ok) return false;
+    saveTokens(await response.json());
+    return true;
+  } catch (e) { return false; }
+}
+loginForm.onsubmit = async (event) => {
+  event.preventDefault();
+  const username = document.querySelector("#loginUser").value.trim();
+  const password = document.querySelector("#loginPass").value;
+  setStatus("Sign in हो रहा है...");
+  try {
+    const response = await fetch("/api/v1/auth/login", {
+      method: "POST",
+      headers: {"content-type": "application/json"},
+      body: JSON.stringify({username, password})
+    });
+    if (!response.ok) {
+      setStatus(response.status === 503 ? "Sign in इस server पर चालू नहीं है" : "Username या password सही नहीं है");
+      return;
+    }
+    saveTokens(await response.json());
+    document.querySelector("#loginPass").value = "";
+    showLogin(false);
+    setStatus("तैयार");
+    checkHealth();
+  } catch (e) {
+    setStatus("Server से connection नहीं हो पाया");
+  }
+};
+
 function unlockAudio() {
   try { player.src = SILENT_WAV; player.play().catch(() => {}); } catch (e) {}
 }
@@ -155,15 +228,19 @@ function addMessage(kind, value, audio) {
   return item;
 }
 
-async function api(path, options = {}, timeoutMs = 30000) {
+async function api(path, options = {}, timeoutMs = 30000, canRetry = true) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(path, {
-      ...options,
-      signal: controller.signal,
-      headers: {...(options.headers || {}), "x-session-id": sessionId}
-    });
+    const headers = {...(options.headers || {}), "x-session-id": sessionId};
+    if (accessToken) headers["authorization"] = "Bearer " + accessToken;
+    const response = await fetch(path, {...options, signal: controller.signal, headers});
+    if (response.status === 401) {
+      if (canRetry && await tryRefresh()) return api(path, options, timeoutMs, false);
+      clearTokens();
+      showLogin(true);
+      throw new Error("पहले sign in करें।");
+    }
     const raw = await response.text();
     let data = null;
     try { data = JSON.parse(raw); } catch (e) {}
@@ -335,6 +412,7 @@ async function checkHealth(attempt = 0) {
   try {
     const data = await api("/api/health", {}, 15000);
     serverReady = true;
+    if (!accessToken) { showLogin(true); return; }
     voiceReady = !!data.voice_transcription;
     const notes = [];
     if (!voiceReady) notes.push("voice के लिए Sarvam key चाहिए");
