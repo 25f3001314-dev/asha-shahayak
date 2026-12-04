@@ -25,7 +25,7 @@ exist here. The package is `asha_shahayak/`, so the V3 code goes in
 |---|---|
 | Existing `connectors/` (mock, file import, ingest, routes) | Fully implemented, synthetic data and our own CSV template |
 | Existing payment tables and DB rules | Fully implemented |
-| `government_integration/` package, state registry, connector status tables | **Planned** (FEAT-002) |
+| `government_integration/` package: interface, registry, status rules, credentials, signing, identity mapping, event ledger, 18 tables (migration 0007) | **Implemented** (FEAT-002) |
 | UP mock and file-import connectors, sync engine, timeline, reconciliation | **Planned** (FEAT-003) |
 | Worker dashboard, grievance by claim, Hindi voice status, officer dashboards | **Planned** (FEAT-004) |
 | PFMS, FAMS, eKavach, HFR, NPCI connector shells (documentation pending) | **Planned** (FEAT-005) |
@@ -217,3 +217,77 @@ system, because this application does not submit payments.
 * Producing a payment status that no event supports. A missing event shows as "not available".
 * Official PFMS, FAMS or bank file layouts. Until they are documented, file import accepts only
   this platform's template, and the research document says so.
+
+## 11. Revised decisions and the spec table mapping (FEAT-002)
+
+FEAT-002 reconciled the specification's 16 table names with sections 6 and 7 above. Two earlier
+decisions changed once the field list for the ledger was written down; the rest stands.
+
+### 11.1 What changed from sections 6 and 7, and why
+
+* **`payment_event_ledger` is a new table, not an extension of `payment_status_events`.** The spec
+  needs previous and new status, a correction link, a verification result, a payload hash, a
+  correlation id, a globally unique idempotency key and an encrypted payload with retention.
+  `payment_status_events` is keyed on `(source, external_event_id)` and its CHECKs tie it to
+  transaction confirmation (`mock_not_authoritative`, `file_import_needs_attester`). Adding these
+  columns would mix two jobs. The ledger therefore carries no authority: it records what a source
+  reported, and links to `payment_status_events` (`payment_status_event_id`) when the same fact
+  also drives a transaction. Whether something counts as paid is still decided only by the
+  existing transaction rules. The risk named in 6.1 (two places saying what happened) is handled
+  by that link and by the rule that ledger rows can never confirm a payment.
+* **`connector_sync_runs` is a new table that points at `integration_logs`** (`integration_log_id`).
+  The log row stays the record of the operation (counts, error, checksum). The run row holds what
+  a log row does not: attempt number, next retry time, cursor before and after.
+* **`connector_configs` and `identity_mappings` from section 7 became `integration_connectors`,
+  `state_connector_configurations` and `worker_identity_mappings`**, the spec's names. The status
+  vocabulary, the CHECK rules in section 3 and the append-only history (`connector_status_history`,
+  an extra table beyond the spec's 16) are as described there.
+* **`integration_raw_payloads` (extra table)** holds the encrypted raw payload with a
+  `retain_until` date. It is separate so the ledger can stay strictly append-only while expired
+  payloads are deleted. The ledger keeps the payload hash.
+* Existing `payment_status_events`, `integration_logs` and `reconciliation_records` are **not
+  altered**. Nothing in 0007 touches an existing table.
+
+### 11.2 The spec's 16 tables
+
+| Spec table | Provided by | Notes |
+|---|---|---|
+| `integration_connectors` | `integration_connectors` (new) | One row per (state, connector). Holds status, mode, authorisation, production test evidence. CHECKs refuse connected states without authorisation and `production_connected` without a passed test. |
+| `connector_credentials_metadata` | `connector_credentials_metadata` (new) | Name, kind, fingerprint, expiry, revocation, and either Fernet ciphertext or an environment reference. No API returns the secret. |
+| `connector_sync_runs` | `connector_sync_runs` (new), linked to `integration_logs` | Run-level retry and cursor state. Operation counts and errors stay in `integration_logs`. |
+| `connector_sync_cursors` | `connector_sync_cursors` (new) | Unique per (connector, stream). |
+| `external_system_references` | `external_system_references` (new) | External reference to our claim, batch, transaction, worker or activity. |
+| `worker_identity_mappings` | `worker_identity_mappings` (new) | See section 12. |
+| `facility_identity_mappings` | `facility_identity_mappings` (new) | Facility code, HFR id, district, block, PHC, sub-centre, with validity dates and a conflict link. |
+| `external_activity_records` | `external_activity_records` (new) | An external system's version of an activity, kept apart from `activities`. Unique per payload hash, so a changed record is a new row. |
+| `external_claim_records` | `external_claim_records` (new) | Same idea for claims. Amounts in paise. |
+| `payment_event_ledger` | `payment_event_ledger` (new, links to `payment_status_events`) | See 11.1. Append-only by trigger on SQLite and PostgreSQL. |
+| `payment_reconciliation_records` | `payment_reconciliation_records` (new, links to `reconciliation_records`) | Expected against observed amount per claim. Payment-level reconciliation stays in the existing table. |
+| `integration_error_logs` | `integration_error_logs` (new, links to `integration_logs`) | One row per error, sanitised message, append-only. |
+| `integration_webhook_events` | `integration_webhook_events` (new) | Replay key unique per (state, connector). A `verified` row needs `signature_valid`. |
+| `state_connector_configurations` | `state_connector_configurations` (new) | Versioned non-secret settings and workflow stages. Keys that look like secrets are refused. |
+| `scheme_mappings` | `scheme_mappings` (new) | State scheme and head codes to ours, with validity dates. |
+| `data_provenance_records` | `data_provenance_records` (new) | One row per imported field: source system, mode, source field, payload hash, transformation, importer. Append-only. |
+
+Every table carries `state_code`. Access goes through `StateScope`
+(`government_integration/access.py`): a user sees only their own state, a user with no state sees
+nothing, and only an admin account with no state covers all states.
+
+## 12. Identity mapping rules
+
+`worker_identity_mappings` links ASHA id, government worker id, internal worker id, external
+beneficiary id, PFMS beneficiary code, facility code, HFR id and the district, block, PHC and
+sub-centre codes. Nothing assumes two systems share an identifier: a government worker id is
+scoped to its source system, and the same value in two systems is two unrelated identifiers.
+
+* The beneficiary id and PFMS beneficiary code are stored as a keyed hash (HMAC-SHA256 with
+  `ASHA_INTEGRATION_HASH_KEY`) plus a masked form showing the last four characters. The raw values
+  are not stored.
+* **Duplicate:** proposing the same mapping again returns the existing row.
+* **Conflict:** an identifier already held by a different worker produces a `conflicted` row and
+  also flags the earlier row. A conflicted identifier resolves as "ambiguous". Only
+  `resolve_conflict`, called with a user id and a reason, decides, and code never merges.
+* **Transfer:** the old mapping ends the day before the effective date (`superseded`) and a new
+  one starts, pointing back through `transferred_from_id`. Lookup takes a date, so history stays
+  correct.
+* **Provenance:** `record_provenance` writes one `data_provenance_records` row per imported field.

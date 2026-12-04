@@ -30,7 +30,7 @@ what is **not** built. Read the last two sections before relying on any of it.
 ## 2. Platform database (SQLAlchemy + Alembic)
 
 Lives in `ASHA_DATABASE_URL` (PostgreSQL) or, if empty, in the same SQLite file as the chatbot.
-Existing data is untouched; migrations only add tables. 19 tables in 6 revisions:
+Existing data is untouched; migrations only add tables. 37 tables in 7 revisions:
 
 | Revision | Tables |
 |---|---|
@@ -40,6 +40,7 @@ Existing data is untouched; migrations only add tables. 19 tables in 6 revisions
 | 0004 | `claims`, `claim_items`, `verification_records`, `approval_history` |
 | 0005 | `integration_logs`, `payment_batches`, `payment_transactions`, `payment_status_events`, `reconciliation_records` |
 | 0006 | `grievances`, `grievance_events` |
+| 0007 | Government integration layer (18 tables, see below): `integration_connectors`, `connector_status_history`, `connector_credentials_metadata`, `connector_sync_runs`, `connector_sync_cursors`, `external_system_references`, `worker_identity_mappings`, `facility_identity_mappings`, `external_activity_records`, `external_claim_records`, `payment_event_ledger`, `integration_webhook_events`, `integration_raw_payloads`, `payment_reconciliation_records`, `integration_error_logs`, `state_connector_configurations`, `scheme_mappings`, `data_provenance_records` |
 
 ```bash
 python -m asha_shahayak.cli migrate          # or: alembic upgrade head
@@ -60,7 +61,13 @@ has a bug. Each has a test that runs on SQLite and on PostgreSQL.
   attested file import needs the attesting officer's ID and a time. A payment event from a mock
   source can never be marked authoritative.
 * **Append-only evidence.** `audit_events`, `approval_history`, `verification_records`,
-  `payment_status_events`, `grievance_events` refuse UPDATE and DELETE (triggers).
+  `payment_status_events`, `grievance_events`, and (0007) `payment_event_ledger`,
+  `connector_status_history`, `integration_error_logs`, `data_provenance_records` refuse UPDATE and
+  DELETE (triggers). A ledger mistake is answered with a correction event, never an edit.
+* **No connector is connected without authorisation.** `integration_connectors` cannot be
+  `sandbox_connected` or `production_connected` unless it is a live connector with an authorisation
+  reference and the user who recorded it, and `production_connected` additionally needs a recorded
+  passed production test. A mock ledger event is always flagged synthetic and never verified.
 * **Rate cards are immutable once active.** Amount, type, dates and source cannot change after a
   version leaves draft; it can only be retired. An `official` rate must cite a source; an active
   rate or mapping must name its approver.
