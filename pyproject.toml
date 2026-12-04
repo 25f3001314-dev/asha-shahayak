@@ -25,6 +25,7 @@ dependencies = [
     "alembic>=1.14,<2",
     "psycopg[binary]>=3.2,<4",
     "PyJWT>=2.9,<3",
+    "cryptography>=43,<52",
 ]
 
 [project.optional-dependencies]
