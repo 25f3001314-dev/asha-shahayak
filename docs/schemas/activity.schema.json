@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "activity_code": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "asha_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "external_status": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "government_worker_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "performed_on": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "scheme_code": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source": {
+      "additionalProperties": false,
+      "properties": {
+        "external_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "observed_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_mode": {
+          "enum": [
+            "mock",
+            "file_import",
+            "live"
+          ],
+          "type": "string"
+        },
+        "source_system": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "state_code": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "state_code",
+        "source_system",
+        "source_mode",
+        "external_id"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "source"
+  ],
+  "title": "ASHA Sahayak canonical activity contract",
+  "type": "object"
+}

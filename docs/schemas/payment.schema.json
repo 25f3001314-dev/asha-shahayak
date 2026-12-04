@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "amount_paise": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "asha_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "batch_reference": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "event_type": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "external_claim_ref": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "external_reference": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "new_status": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "previous_status": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "raw": {
+      "type": "object"
+    },
+    "source": {
+      "additionalProperties": false,
+      "properties": {
+        "external_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "observed_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_mode": {
+          "enum": [
+            "mock",
+            "file_import",
+            "live"
+          ],
+          "type": "string"
+        },
+        "source_system": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "state_code": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "state_code",
+        "source_system",
+        "source_mode",
+        "external_id"
+      ],
+      "type": "object"
+    },
+    "source_timestamp": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "source"
+  ],
+  "title": "ASHA Sahayak canonical payment contract",
+  "type": "object"
+}
