@@ -1,0 +1,2 @@
+{"has_more": false, "next_cursor": "p3", "events": [
+ {"external_event_id": "API-3", "event_type": "status_observed", "stage_marker": "pfms_accepted", "claim_number": "CLM-SYN-1", "occurred_at": "2026-04-10T10:00:00+05:30"}]}

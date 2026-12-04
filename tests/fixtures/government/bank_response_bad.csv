@@ -1,0 +1,2 @@
+event_type,external_event_id,claim_number,transaction_reference,amount_rupees,occurred_at,phone
+bank_success,E-1,CLM-SYN-1,UTR-1,300.555,2026-04-12T10:00:00+05:30,9999999999
