@@ -139,13 +139,37 @@ files an authorised officer provides in this platform's own template**. See
 * An administrator integration console, a rate limiter, raw payload retention, an OpenAPI export,
   JSON schemas, CSV templates and an example connector, and an unbuilt Dockerfile and compose file.
 
-### Still not built
+## 6. What V4 added (branch `feature/v4-whatsapp-payment-journey`)
+
+Built, tested with mock and synthetic data only: the claim service (`claims_service/`, stages 1 to 6, never
+pays), source watchers and the demo story (`docs/DEMO_STORY_AND_WATCHERS.md`), the stuck-payment view, the
+Hindi WhatsApp statement, delay alerts and officer CSV notices (`docs/WHATSAPP_STATEMENT_AND_NOTICES.md`),
+the demo helpers `demo-register` and `demo-ask`, and the judge guide `DEMO_WALKTHROUGH_HI.md`. The analysis
+of delays is in `DELAY_ANALYSIS.md` (from repository documents and public sources, not measured data).
+
+Partial or not built in V4:
+
+* **No government connection.** Everything is on demand, from mock sources or files an authorised person
+  uploads.
+* **Live Meta and Sarvam are not verified.** Sending, text-to-speech and the 24-hour window were tested
+  with mocks only.
+* **No PDF statement. No background scheduler.** Watchers, alerts and sending run when asked.
+* **The ledger stores no rejection reason**, so the stuck view names a cause only from a stored return
+  reason or a recorded gap, otherwise UNKNOWN.
+* **The registry is linked to platform workers by ASHA ID only.** Phone numbers are not stored, only a
+  salted hash, so an outbound number is supplied per run or taken from the ASHA's own incoming message.
+* **The notice outbox is in the legacy SQLite file**, not the platform database, and has no dashboard page.
+* **The claim service writes no ledger events for stages 1 to 6.** The claim status and approval history
+  are the record. Stages 7 to 11 come from the ledger only.
+
+### Still not built (V3 list, partly overtaken by V4)
+
 
 * **No live government integration of any kind.** No connector is `SANDBOX_CONNECTED` or
   `PRODUCTION_CONNECTED`. No PFMS, FAMS, eKavach, HFR or NPCI interface is documented to this project,
   and no credentials or authorisation exist. Mock server results are synthetic.
-* **No claim creation, incentive calculation, approval workflow or payment batch creation service.** The
-  tables exist and are constrained. The application observes payments and never initiates one.
+* **No incentive calculation from official rates and no payment batch creation.** V4 added a claim and
+  approval workflow (stages 1 to 6) that never pays. The application observes payments and never initiates one.
 * **Dashboards for ANM, MOIC, BAM, district and state exist as read-only payment tracking views**, not as
   approval or case-handling tools.
 * **No official rate card.** The only rates are the sample file, marked `SAMPLE_ONLY`.

@@ -119,6 +119,28 @@ Branch `feature/v3-government-integration-layer` adds a layer that **observes** 
 - **For partners:** OpenAPI in `docs/openapi.json`, JSON schemas in `docs/schemas/`, CSV templates in `docs/templates/`, an example connector in `asha_shahayak/government_integration/examples/`, and tools in `tools/` (`export_contracts.py`, `mutation_check.py`, `perf_ledger.py`).
 - **Docker:** a `Dockerfile` and `docker-compose.yml` are provided but **were not built or run** (no Docker daemon was available where they were written). Review and build them before relying on them.
 
+## V4: WhatsApp payment journey (prototype)
+
+Branch `feature/v4-whatsapp-payment-journey` builds on V3 so an ASHA can ask on WhatsApp where her money is, and an officer can see where claims wait. **It never releases money, and no government system is connected.** Judges: start with [`DEMO_WALKTHROUGH_HI.md`](DEMO_WALKTHROUGH_HI.md) (Hindi, exact commands). Why payments are delayed: [`DELAY_ANALYSIS.md`](DELAY_ANALYSIS.md) (analysis from repository documents and public sources, not measured data).
+
+| Part | Status |
+|---|---|
+| Claim service: record work, build a claim, ANM, BCPM, MOIC, BAM in order, maker-checker, amounts can only go down (`/api/v1/claims`) | Built. Never sets a paid status or writes `paid_amount_paise` |
+| Source watchers (7, on demand): last seen, health, real and synthetic events counted apart | Built. None is connected to a government system |
+| Demo story: five example ASHAs with full 11-stage timelines, badge "डेमो डेटा", never a confirmed payment (`cli demo-story`) | Built. Mock data only |
+| Stuck-payment view: days at stage, who it waits on, cause only from stored records, otherwise UNKNOWN (`/dashboard/payments?view=stuck`) | Built |
+| Hindi WhatsApp statement, one line per month, per-line validation, voice note path (`मेरा हिसाब`) | Built. Mock-tested; live Meta and Sarvam **not verified** |
+| Delay alerts and officer CSV notices in plain Hindi, preview before queue, dedupe | Built. On demand only |
+| Local demo helpers `cli demo-register` and `cli demo-ask` (demo IDs only, nothing sent) | Built |
+| PDF statement | **Not built** (text and voice only) |
+| Background scheduler for watchers, alerts or sending | **Not built**. Every step runs on demand |
+| Any live government connection (FAMS, PFMS, BCPM MIS, bank) | **Not built**. Needs written permission, specification and credentials |
+| Rejection reason from FAMS or PFMS | **Not stored** by the ledger, so a rejection cause shows as UNKNOWN |
+| Link from the WhatsApp registry to platform workers | **Partial**: by ASHA ID only. Phone numbers are not stored (salted hash only), so sending needs a number supplied for that run |
+| Dashboard page for notice preview and queue | **Not built** (JSON routes only) |
+
+Tests: SQLite 654 passed, 235 skipped. PostgreSQL 16: 887 passed, 2 skipped (audio tests need `ffmpeg`). Mutation check: 50 of 50 mutants caught. Details in [`INTEGRATION_TEST_REPORT.md`](INTEGRATION_TEST_REPORT.md).
+
 ## Configuration
 
 Set these as environment variables only. Never commit them. See `.env.example`.

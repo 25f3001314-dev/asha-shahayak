@@ -45,3 +45,17 @@ accepted by PFMS with no bank credit, and one rejected by MOIC.
   demo workers into another state on purpose (use `--district` and `--block` to place them in
   an officer's area). It refuses to reuse a worker or user it did not create.
 * It is idempotent. Demo officer accounts have no valid password hash and cannot sign in.
+
+## Trying the WhatsApp statement locally
+
+The WhatsApp reply is only given to an ASHA the registry has bound to a phone, and the demo story does
+not bind anyone. Two demo-only commands close that gap without Meta:
+
+* `python -m asha_shahayak.cli demo-register --asha-id DEMO-ASHA-001 --phone 919800000001` registers and
+  binds a demo ID to a test number. It accepts only IDs that start with `DEMO-ASHA-`, needs
+  `ASHA_SESSION_SALT`, and the registry keeps a salted hash, not the number.
+* `python -m asha_shahayak.cli demo-ask --phone 919800000001 "मेरा हिसाब"` prints the reply the webhook
+  would give (same code, same validation). Nothing is sent.
+
+The step-by-step guide for judges is `DEMO_WALKTHROUGH_HI.md`. A sample officer CSV is in
+`docs/samples/demo_status.csv`.
