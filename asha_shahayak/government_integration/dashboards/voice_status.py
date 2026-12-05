@@ -196,11 +196,13 @@ def months_from_text(text: str) -> int:
     if found:
         count = int(found.group(1))
     else:
-        count = next((n for word, n in _NUMBER_WORDS.items() if word in lowered), STATEMENT_DEFAULT_MONTHS)
+        # whole words only: "दोबारा" (again) must not read as "दो" (two)
+        words = re.findall(r"[\w\u0900-\u097F]+", lowered)
+        count = next((_NUMBER_WORDS[w] for w in words if w in _NUMBER_WORDS), STATEMENT_DEFAULT_MONTHS)
     return min(max(count, 1), STATEMENT_MAX_MONTHS)
 
 
-def _statement_line(db: Session, claim: Claim, now: datetime, demo: bool) -> tuple[str, FactSet]:
+def _statement_line(db: Session, claim: Claim, now: datetime) -> tuple[str, FactSet]:
     """One short line for one month: the same evidence rules as `_claim_answer`, without dates or amounts."""
     month = f"{MONTH_HI[claim.period_month - 1]} {claim.period_year}"
     timeline = build_timeline(db, StateScope.for_state(claim.state_code), claim.id, now=now)
@@ -260,9 +262,16 @@ def officer_status_lines(rows: list[dict], limit: int = STATEMENT_MAX_MONTHS) ->
     return out
 
 
+DROPPED_NOTE = "कुछ महीनों की जानकारी अभी नहीं दिखा पा रहे हैं, उसके लिए अपने ब्लॉक से पूछें।"
+
+
 def statement_reply(db: Session, worker: Worker, text: str, *, now: datetime | None = None,
-                    extra: list[tuple[str, FactSet]] | None = None) -> tuple[str, FactSet]:
-    """The last N months, one Hindi line per month, for one registry-bound worker."""
+                    extra: list[tuple[str, FactSet]] | None = None,
+                    receipt_id: str = "") -> tuple[str, FactSet]:
+    """The last N months, one Hindi line per month, for one registry-bound worker.
+
+    Each line is checked against its own facts. A line that fails is dropped and the reply says
+    that some months are not shown; only when every line fails does the generic fallback go out."""
     now = now or utcnow()
     count = months_from_text(text)
     claims = list(db.scalars(sa.select(Claim).where(Claim.worker_id == worker.id)
@@ -282,8 +291,16 @@ def statement_reply(db: Session, worker: Worker, text: str, *, now: datetime | N
         facts = FactSet((Fact("payment_status", None, EvidenceState.UNKNOWN, "no_claim"),))
         return "\n".join((line, STATEMENT_NEXT_STEP)), FactSet(lines=((line, facts),))
     demo = demo_claim_ids(db, [c.id for c in chosen])
-    pairs = [_statement_line(db, claim, now, claim.id in demo) for claim in chosen]
+    pairs = [_statement_line(db, claim, now) for claim in chosen]
     pairs = pairs + list(extra or [])
+    good = [(line, facts) for line, facts in pairs if validate_reply(line, facts)[0]]
+    if not good:
+        logger.warning("payment statement: every line failed validation")
+        return safe_fallback(receipt_id), FactSet()
+    if len(good) < len(pairs):
+        logger.warning("payment statement: %d line(s) dropped by validator", len(pairs) - len(good))
+        good.append((DROPPED_NOTE, FactSet()))
+    pairs = good
     lines = [text_line for text_line, _ in pairs]
     header = f"आपके पिछले {len(chosen)} महीनों का हिसाब:"
     out = [header]
@@ -306,7 +323,7 @@ def whatsapp_statement_reply(
             if worker is None:
                 return NOT_SHOWN, FactSet()
             extra = officer_status_lines(StatusStore(settings.database_path).for_asha(asha_id))
-            reply, facts = statement_reply(db, worker, text, now=now, extra=extra)
+            reply, facts = statement_reply(db, worker, text, now=now, extra=extra, receipt_id=receipt_id)
             record_audit(db, action="whatsapp.payment_statement_query", actor_label="whatsapp-verified-asha",
                          resource_type="worker", resource_id=str(worker.id))
     except Exception as error:
