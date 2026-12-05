@@ -158,11 +158,27 @@ def _officer(db: Session, state: str, role: Role, district: str, block: str) -> 
     return user
 
 
+def _demo_asha_user(db: Session, state: str, variant: "Variant", district: str, block: str) -> User:
+    """The demo ASHA's own no-login account. She records the work and builds the claim, so the
+    demo BCPM who enters it is a different person (maker-checker holds for demo data too)."""
+    username = f"demo-asha-{variant.asha_id.lower()}-{state.lower()}"
+    user = db.scalar(sa.select(User).where(User.username == username))
+    if user is not None:
+        if user.password_hash != NO_LOGIN:
+            raise DemoStoryRefused(f"user {username} exists and is not a demo account; nothing was written")
+        return user
+    user = User(username=username, display_name="डेमो ASHA", password_hash=NO_LOGIN, role=Role.ASHA.value,
+                state_code=state, district_code=district, block_code=block, asha_id=variant.asha_id)
+    db.add(user)
+    db.flush()
+    return user
+
+
 def _principal(user: User) -> Principal:
     role = Role(user.role)
     return Principal(username=user.username, role=role, permissions=ROLE_PERMISSIONS[role],
                      auth_method="demo-generator", user_id=user.id, state_code=user.state_code,
-                     district_code=user.district_code, block_code=user.block_code)
+                     district_code=user.district_code, block_code=user.block_code, asha_id=user.asha_id)
 
 
 def _reference_rates(db: Session, state: str, approver: User, now: datetime) -> None:
@@ -230,10 +246,11 @@ def build_demo_story(
                 assigned_bcpm_user_id=officers["bcpm"].id, registration_status="registered")
             db.add(worker)
             db.flush()
+        maker = _principal(_demo_asha_user(db, state, variant, district_code, block_code))
         for i in range(ACTIVITIES_PER_WORKER):
-            cs.record_activity(db, principals["bcpm"], worker, activity_type="immunization",
+            cs.record_activity(db, maker, worker, activity_type="immunization",
                                activity_date=date(year, month, 5 + i), beneficiary_ref=f"demo-child-{number}-{i}")
-        built = cs.build_claim(db, principals["bcpm"], worker, year, month, now=now)
+        built = cs.build_claim(db, maker, worker, year, month, now=now)
         claim = built.claim
         if claim is None:
             raise DemoStoryRefused("the demo claim could not be built (no active demo rate)")

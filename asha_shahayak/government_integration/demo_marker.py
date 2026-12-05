@@ -13,7 +13,7 @@ from collections.abc import Iterable
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from ..db.models import PaymentEventLedger
+from ..db.models import Claim, PaymentEventLedger, Worker
 
 #: The state used for demo data unless an operator names another one on purpose.
 DEMO_STATE = "ZZ"
@@ -32,13 +32,21 @@ def badge() -> dict[str, str]:
 
 
 def demo_claim_ids(db: Session, claim_ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
-    """The claims, among `claim_ids`, whose ledger evidence is synthetic only. A claim that has
-    any real event is not demo data, so a real record can never be badged as a demo."""
+    """The claims, among `claim_ids`, that are demo data. A claim is demo when its ledger events
+    are all synthetic, or when it has no ledger event at all and its worker's ASHA ID is a demo ID
+    (a demo claim the watchers have not reached yet). A claim with any real event is never demo,
+    so a real record can never be badged as a demo."""
     ids = list(claim_ids)
     if not ids:
         return set()
     rows = db.execute(
-        sa.select(PaymentEventLedger.claim_id, sa.func.max(sa.case((PaymentEventLedger.is_synthetic.is_(False), 1), else_=0)),
-                  sa.func.count())
+        sa.select(PaymentEventLedger.claim_id, sa.func.max(sa.case((PaymentEventLedger.is_synthetic.is_(False), 1), else_=0)))
         .where(PaymentEventLedger.claim_id.in_(ids)).group_by(PaymentEventLedger.claim_id)).all()
-    return {claim_id for claim_id, any_real, _ in rows if not any_real}
+    with_events = {claim_id for claim_id, _ in rows}
+    found = {claim_id for claim_id, any_real in rows if not any_real}
+    eventless = [i for i in ids if i not in with_events]
+    if eventless:
+        owners = db.execute(sa.select(Claim.id, Worker.asha_id).join(Worker, Worker.id == Claim.worker_id)
+                            .where(Claim.id.in_(eventless))).all()
+        found |= {claim_id for claim_id, asha_id in owners if is_demo_asha_id(asha_id)}
+    return found

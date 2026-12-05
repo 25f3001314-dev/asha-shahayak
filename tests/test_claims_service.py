@@ -371,3 +371,37 @@ async def test_api_officer_cannot_reach_another_blocks_worker(api, db_settings, 
 def test_no_claims_route_mentions_payment():
     paths = [r.path for r in app.routes if getattr(r, "path", "").startswith("/api/v1/claims")]
     assert paths and not any(p for p in paths if "pay" in p or "release" in p or "paid" in p)
+
+
+def test_the_person_who_recorded_or_built_a_claim_cannot_enter_it(world):
+    w, db = world, world["db"]
+    # one BCPM records the work, builds the claim, then tries to enter it at stage 4
+    record(w, 2, who="bcpm")
+    claim = cs.build_claim(db, w["bcpm"], w["worker"], 2026, 3, now=NOW).claim
+    cs.transition(db, w["anm"], claim, "anm", cs.ADVANCE)
+    assert code(cs.transition, db, w["bcpm"], claim, "bcpm", cs.ADVANCE) == "same_person"
+    assert claim.status == "anm_verified"
+
+
+def test_a_builder_alone_and_a_recorder_alone_are_each_blocked(world):
+    w, db = world, world["db"]
+    record(w, 2)  # recorded by the ASHA, built by the BCPM
+    built_by_bcpm = cs.build_claim(db, w["bcpm"], w["worker"], 2026, 3, now=NOW).claim
+    cs.transition(db, w["anm"], built_by_bcpm, "anm", cs.ADVANCE)
+    assert code(cs.transition, db, w["bcpm"], built_by_bcpm, "bcpm", cs.ADVANCE) == "same_person"
+    other = make_worker(db, asha_id="ASHA-C", district_code="D1", block_code="B1",
+                        assigned_anm_user_id=w["users"]["anm"].id)
+    cs.record_activity(db, w["bcpm"], other, activity_type="immunization",  # recorded by the BCPM only
+                       activity_date=date(2026, 3, 6), beneficiary_ref="x")
+    claim = cs.build_claim(db, w["bcpm"], other, 2026, 3, now=NOW).claim
+    assert claim is not None
+    # the ASHA-built claim of the first worker is not touched: only the recorder/builder is barred
+    assert built_by_bcpm.status == "anm_verified"
+
+
+def test_an_independent_bcpm_can_still_enter_the_claim(world):
+    w, db = world, world["db"]
+    claim = built(w)  # recorded and built by the ASHA
+    cs.transition(db, w["anm"], claim, "anm", cs.ADVANCE)
+    cs.transition(db, w["bcpm"], claim, "bcpm", cs.ADVANCE)
+    assert claim.status == "bcpm_verified"

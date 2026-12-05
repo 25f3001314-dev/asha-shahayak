@@ -31,7 +31,7 @@ from ..db.enums import (
     ConfigStatus, RateSource, RateType, Role, VerificationDecision, VerificationType,
 )
 from ..db.models import (
-    Activity, ActivityHeadMapping, ApprovalHistory, Claim, ClaimItem, IncentiveHead,
+    Activity, ActivityHeadMapping, ApprovalHistory, AuditEvent, Claim, ClaimItem, IncentiveHead,
     RateCardVersion, VerificationRecord, Worker,
 )
 from ..government_integration.access import StateScope
@@ -375,6 +375,21 @@ def _clean_text(value: str | None, limit: int) -> str | None:
     return value[:limit] if value else None
 
 
+def _made_claim(db: Session, principal: Principal, claim: Claim) -> bool:
+    """Did this account build the claim, or record any activity that one of its items rests on?"""
+    mine = [AuditEvent.actor_user_id == principal.user_id]
+    built = db.scalar(sa.select(sa.func.count()).select_from(AuditEvent).where(
+        *mine, AuditEvent.action == "claims.claim_built", AuditEvent.resource_id == str(claim.id)))
+    if built:
+        return True
+    activity_ids = [str(i) for i in db.scalars(sa.select(ClaimItem.activity_id).where(
+        ClaimItem.claim_id == claim.id, ClaimItem.activity_id.is_not(None)))]
+    if not activity_ids:
+        return False
+    return bool(db.scalar(sa.select(sa.func.count()).select_from(AuditEvent).where(
+        *mine, AuditEvent.action == "claims.activity_recorded", AuditEvent.resource_id.in_(activity_ids))))
+
+
 def transition(
     db: Session, principal: Principal, claim: Claim, stage_key: str, decision: str, *,
     reason: str | None = None, remarks: str | None = None, amount_paise: int | None = None,
@@ -398,12 +413,15 @@ def transition(
     reason = _clean_text(reason, 255)
     if decision != ADVANCE and not reason:
         raise ClaimError("reason_required", "a reason is required to reject or return a claim", 422)
-    # Maker-checker: nobody decides two stages of the same claim.
+    # Maker-checker: nobody decides two stages of the same claim, and nobody who recorded its
+    # work or built it decides any stage of it.
     earlier = db.scalar(sa.select(sa.func.count()).select_from(ApprovalHistory).where(
         ApprovalHistory.claim_id == claim.id, ApprovalHistory.approver_user_id == principal.user_id,
         ApprovalHistory.workflow_stage != stage.workflow_stage))
     if earlier:
         raise ClaimError("same_person", "the same person cannot decide two stages of one claim", 403)
+    if _made_claim(db, principal, claim):
+        raise ClaimError("same_person", "the person who recorded or built a claim cannot decide it", 403)
 
     previous = claim.status
     if decision == ADVANCE:

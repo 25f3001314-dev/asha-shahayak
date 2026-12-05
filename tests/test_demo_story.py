@@ -118,7 +118,7 @@ def test_the_generator_will_not_use_a_real_worker_or_account(db, cfg, box):
 
 def test_demo_accounts_cannot_sign_in(story):
     users = story["db"].scalars(sa.select(models.User)).all()
-    assert {u.role for u in users} == {"anm", "bcpm", "moic", "bam"}
+    assert {u.role for u in users} == {"anm", "bcpm", "moic", "bam", "asha"}
     assert all(u.password_hash.startswith("!") for u in users)
 
 
