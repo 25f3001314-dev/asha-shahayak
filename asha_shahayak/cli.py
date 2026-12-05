@@ -144,7 +144,7 @@ def _delay_alerts(args: argparse.Namespace) -> int:
     from .notices import NoticeStore, delay_alerts, preview, queue_notices
 
     settings = get_settings()
-    notices, skipped = delay_alerts(settings)
+    notices, skipped = delay_alerts(settings, principal=None)
     store = NoticeStore(settings.database_path)
     result = {**queue_notices(store, notices), "nothing_sent": True} if args.queue else preview(notices, skipped, store)
     print(json.dumps(result, indent=2, ensure_ascii=False))
@@ -165,6 +165,15 @@ def _send_notices(args: argparse.Namespace) -> int:
         print("Meta credentials are not set: nothing will be sent, notices stay queued.", file=sys.stderr)
     result = asyncio.run(send_pending(settings, phones))
     print(json.dumps(result, indent=2))
+    return 0
+
+
+def _purge_notices(args: argparse.Namespace) -> int:
+    from .notices import NoticeStore
+
+    settings = get_settings()
+    removed = NoticeStore(settings.database_path).purge(args.days)
+    print(json.dumps({"purged": removed, "older_than_days": args.days}))
     return 0
 
 
@@ -217,6 +226,10 @@ def main(argv: list[str] | None = None) -> int:
     send = sub.add_parser("send-notices", help="send queued notices to the numbers in a CSV (asha_id, phone_number)")
     send.add_argument("--phones-csv", required=True, help="read for this run only, never stored")
     send.set_defaults(func=_send_notices)
+
+    purge = sub.add_parser("purge-notices", help="delete sent and failed notices older than N days (queued stay)")
+    purge.add_argument("--days", type=int, default=90)
+    purge.set_defaults(func=_purge_notices)
 
     args = parser.parse_args(argv)
     return args.func(args)

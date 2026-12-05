@@ -19,15 +19,28 @@ queued.
 Worker isolation: a delay alert exists only for a worker the registry binds to a phone and
 `worker_for_registered_asha_id` resolves. A CSV notice exists only for an ASHA ID the registry
 binds. Anyone else gets nothing.
+
+Officer scope: both builders take `principal`. A named officer reaches only the workers
+`worker_filters` lets that account see (state, district, block); every other ASHA is skipped as
+`outside_your_scope`, also when the registry binds her but no platform worker resolves (the scope
+cannot be proved). `principal=None` means the local operator CLI, which has no officer account and
+is the only unscoped caller. At send time the number given for an ASHA must be the one the
+registry bound to her, or nothing is sent.
+
+Retention: the outbox keeps notice text (which can hold an amount), so `NoticeStore.purge` deletes
+sent and failed rows older than a retention period (`cli purge-notices`). Queued rows are never
+purged. The outbox stays in the status SQLite file: moving it to the main database needs a
+migration and a retention job, which a later change can add.
 """
 
 import hashlib
 import logging
 import sqlite3
 import tempfile
+from contextlib import nullcontext
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -36,9 +49,11 @@ import sqlalchemy as sa
 from .config import Settings
 from .db.base import utcnow
 from .db.engine import session_scope
-from .db.models import Claim
+from .auth.principal import Principal
+from .db.models import Claim, Worker
 from .factset import EvidenceState, Fact, FactSet
 from .government_integration.access import StateScope
+from .government_integration.dashboards.common import ScopeError, worker_filters
 from .government_integration.dashboards.stuck_payments import (
     _BY_STATUS, _DONE, _position, thresholds_from,
 )
@@ -56,6 +71,8 @@ MAX_ATTEMPTS = 3
 MAX_CSV_LINES_PER_ASHA = 5
 KIND_DELAY = "delay_alert"
 KIND_CSV = "csv_notice"
+OUT_OF_SCOPE = "outside_your_scope"
+DEFAULT_RETENTION_DAYS = 90
 
 
 @dataclass
@@ -141,16 +158,43 @@ class NoticeStore:
                 (error[:200], MAX_ATTEMPTS, notice_id))
 
 
+    def purge(self, older_than_days: int = DEFAULT_RETENTION_DAYS, *, now: datetime | None = None) -> int:
+        """Delete sent and failed notices older than the retention period. Queued ones stay."""
+        cutoff = ((now or utcnow()) - timedelta(days=older_than_days)).isoformat()
+        with self._connect() as db:
+            return db.execute(
+                "DELETE FROM notice_outbox WHERE status IN ('sent', 'failed') AND created_at < ?",
+                (cutoff,)).rowcount
+
+
+def _reaches(db, principal: Principal | None, worker: Worker | None) -> bool:
+    """May this officer's notice reach this worker? None principal is the operator CLI. Fails closed."""
+    if principal is None:
+        return True
+    if worker is None:
+        return False
+    scope = StateScope.for_principal(principal)
+    if not scope.allows(worker.state_code):
+        return False
+    try:
+        conditions = worker_filters(principal, scope)
+    except ScopeError:
+        return False
+    return db.scalar(sa.select(Worker.id).where(Worker.id == worker.id, *conditions)) is not None
+
+
 # --- delay alerts ----------------------------------------------------------------------------
 def _month_label(claim: Claim) -> str:
     return f"{MONTH_HI[claim.period_month - 1]} {claim.period_year}"
 
 
-def delay_alerts(settings: Settings, *, now: datetime | None = None) -> tuple[list[Notice], list[Skipped]]:
+def delay_alerts(settings: Settings, *, principal: Principal | None,
+                 now: datetime | None = None) -> tuple[list[Notice], list[Skipped]]:
     """An alert for every open claim of a registry-bound worker that waited past its stage threshold.
 
     Days come from the stage start in stored records. No date, amount or reason is added: the
-    alert says who the claim waits on and for how many days, and what the ASHA can do."""
+    alert says who the claim waits on and for how many days, and what the ASHA can do. With a
+    `principal`, only workers that officer reaches get an alert."""
     now = now or utcnow()
     limits = thresholds_from(settings.stuck_after_days)
     registry = AshaRegistry(settings.database_path, settings.session_salt)
@@ -159,6 +203,9 @@ def delay_alerts(settings: Settings, *, now: datetime | None = None) -> tuple[li
     with session_scope(settings) as db:
         for asha_id in sorted(registry.bound_ids()):
             worker = worker_for_registered_asha_id(db, asha_id)
+            if not _reaches(db, principal, worker):
+                skipped.append(Skipped(asha_id, OUT_OF_SCOPE))
+                continue
             if worker is None:
                 skipped.append(Skipped(asha_id, "no_unique_platform_worker"))
                 continue
@@ -198,12 +245,13 @@ def _only_valid(notices: list[Notice], skipped: list[Skipped]) -> tuple[list[Not
 
 
 # --- officer CSV notices ---------------------------------------------------------------------
-def csv_notices(settings: Settings, content: bytes) -> tuple[list[Notice], list[Skipped], int]:
+def csv_notices(settings: Settings, content: bytes, *, principal: Principal | None) -> tuple[list[Notice], list[Skipped], int]:
     """Notices from an officer status CSV (same format as the dashboard upload). Stores nothing.
 
     Returns (notices, skipped, rows). One notice per registry-bound ASHA, one line per row, in the
     wording of the WhatsApp block-record reply. Rows with no ASHA ID or an ASHA the registry has
-    not bound to a phone produce no notice."""
+    not bound to a phone produce no notice. With a `principal`, rows of ASHAs outside that
+    officer's reach are skipped as `outside_your_scope`."""
     with tempfile.TemporaryDirectory() as folder:
         store = StatusStore(str(Path(folder) / "preview.sqlite3"))
         store.import_csv(content)  # raises ValueError on a bad file, exactly as the upload does
@@ -211,14 +259,21 @@ def csv_notices(settings: Settings, content: bytes) -> tuple[list[Notice], list[
     bound = AshaRegistry(settings.database_path, settings.session_salt).bound_ids()
     by_asha: dict[str, list[dict]] = defaultdict(list)
     skipped: list[Skipped] = []
-    for row in rows:
-        asha_id = (row["asha_id"] or "").upper()
-        if not asha_id:
-            skipped.append(Skipped(None, "row_without_asha_id"))
-        elif asha_id not in bound:
-            skipped.append(Skipped(asha_id, "asha_not_registered_on_whatsapp"))
-        else:
-            by_asha[asha_id].append(row)
+    reach: dict[str, bool] = {}
+    with (session_scope(settings) if principal is not None else nullcontext()) as db:
+        for row in rows:
+            asha_id = (row["asha_id"] or "").upper()
+            if not asha_id:
+                skipped.append(Skipped(None, "row_without_asha_id"))
+                continue
+            if principal is not None and asha_id not in reach:
+                reach[asha_id] = _reaches(db, principal, worker_for_registered_asha_id(db, asha_id))
+            if principal is not None and not reach[asha_id]:
+                skipped.append(Skipped(asha_id, OUT_OF_SCOPE))  # also hides whether she is registered
+            elif asha_id not in bound:
+                skipped.append(Skipped(asha_id, "asha_not_registered_on_whatsapp"))
+            else:
+                by_asha[asha_id].append(row)
     month_names = dict(zip(MONTH_KEYS, MONTH_HI))
     notices: list[Notice] = []
     for asha_id, asha_rows in sorted(by_asha.items()):
@@ -229,7 +284,8 @@ def csv_notices(settings: Settings, content: bytes) -> tuple[list[Notice], list[
                      Fact("block_stage", row["stage"], EvidenceState.VERIFIED, "block_csv")]
             if row["stage"] == "paid":
                 facts.append(Fact("approved_amount", row["approved_amount"], EvidenceState.VERIFIED, "block_csv"))
-                line = f"आपके {label} के लिए ब्लॉक रिकॉर्ड में भुगतान हो चुका है: ₹{row['approved_amount']}।"
+                line = (f"आपके {label} के लिए ब्लॉक रिकॉर्ड में भुगतान हो चुका है: ₹{row['approved_amount']}। "
+                        "यह ब्लॉक का अपना रिकॉर्ड है, बैंक की पुष्टि नहीं।")
             else:
                 line = f"आपके {label} का भुगतान अब ब्लॉक रिकॉर्ड में {STAGE_LABELS[row['stage']]} चरण पर है।"
             pairs.append((line, FactSet(tuple(facts))))
@@ -276,16 +332,24 @@ def meta_client(settings: Settings) -> Any | None:
 
 async def send_pending(settings: Settings, phones: Mapping[str, str], *, client: Any | None = None,
                        store: NoticeStore | None = None, voice: bool = True) -> dict[str, int]:
-    """Send queued notices to the numbers given for this run (asha_id -> number). Never stores a number."""
+    """Send queued notices to the numbers given for this run (asha_id -> number). Never stores a number.
+
+A number is used only if the registry bound exactly that number to that ASHA (`phone_mismatch`)."""
     from .whatsapp import _send_voice
     store = store or NoticeStore(settings.database_path)
     client = client if client is not None else meta_client(settings)
     wanted = {key.upper(): value for key, value in phones.items() if value}
-    result = {"sent": 0, "failed": 0, "no_phone": 0, "no_credentials": 0}
+    result = {"sent": 0, "failed": 0, "no_phone": 0, "no_credentials": 0, "phone_mismatch": 0}
+    registry = AshaRegistry(settings.database_path, settings.session_salt)
     for row in store.pending():
         phone = wanted.get(row["asha_id"])
         if phone is None:
             result["no_phone"] += 1
+            continue
+        if registry.resolve_sender(phone) != row["asha_id"]:
+            # a typo or swapped row must never send one ASHA's status to another person's phone
+            logger.warning("notice not sent: number does not match the registry binding")
+            result["phone_mismatch"] += 1
             continue
         if client is None:
             result["no_credentials"] += 1

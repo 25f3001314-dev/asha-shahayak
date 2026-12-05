@@ -62,7 +62,7 @@ def test_a_csv_notice_for_a_demo_asha_carries_the_demo_badge(scratch):
     content = (b"asha_id,month,head,claimed_amount,approved_amount,stage,stage_date\n"
                b"DEMO-ASHA-001,november,home visit,1000,1000,moic_pending,2026-11-20\n"
                b"ASHA-REAL-2,november,home visit,1000,1000,moic_pending,2026-11-20\n")
-    found, _skipped, _rows = csv_notices(scratch, content)
+    found, _skipped, _rows = csv_notices(scratch, content, principal=None)
     by = {n.asha_id: n.text for n in found}
     assert by["DEMO-ASHA-001"].startswith(BADGE_HI)
     assert BADGE_HI not in by["ASHA-REAL-2"]

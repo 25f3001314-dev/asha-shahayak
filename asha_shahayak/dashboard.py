@@ -1,5 +1,6 @@
 import logging
 import tempfile
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -298,10 +299,10 @@ async def upload_status(
     return render(request, data)
 
 
-async def _csv_notice_plan(request: Request, settings: Settings):
+async def _csv_notice_plan(request: Request, settings: Settings, principal: Principal):
     content = await read_upload(await read_form(request), "file")
     try:
-        return await run_in_threadpool(csv_notices, settings, content)
+        return await run_in_threadpool(partial(csv_notices, settings, content, principal=principal))
     except ValueError as error:
         raise HTTPException(status_code=400, detail=f"CSV error: {error}") from error
 
@@ -312,7 +313,7 @@ async def notices_csv_preview(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> JSONResponse:
     """Count and sample of the Hindi notices an officer CSV would produce. Stores and sends nothing."""
-    notices, skipped, rows = await _csv_notice_plan(request, settings)
+    notices, skipped, rows = await _csv_notice_plan(request, settings, principal)
     result = {"rows": rows, **notice_preview(notices, skipped, NoticeStore(settings.database_path))}
     await audit(settings, principal, "notices.csv_preview", resource_type="status_csv", detail={"rows": rows})
     return JSONResponse(result, headers=NO_STORE)
@@ -329,7 +330,7 @@ async def notices_csv_queue(
         raise HTTPException(status_code=400, detail="preview first, then repeat with confirm=yes")
     content = await read_upload(form, "file")
     try:
-        notices, skipped, rows = await run_in_threadpool(csv_notices, settings, content)
+        notices, skipped, rows = await run_in_threadpool(partial(csv_notices, settings, content, principal=principal))
     except ValueError as error:
         raise HTTPException(status_code=400, detail=f"CSV error: {error}") from error
     result = queue_notices(NoticeStore(settings.database_path), notices)
@@ -345,7 +346,7 @@ async def notices_delay_alerts(
 ) -> JSONResponse:
     """Delay alerts for registry-bound ASHAs. Preview by default; form field confirm=yes queues them."""
     form = await read_form(request)
-    notices, skipped = await run_in_threadpool(delay_alerts, settings)
+    notices, skipped = await run_in_threadpool(partial(delay_alerts, settings, principal=principal))
     store = NoticeStore(settings.database_path)
     if form.get("confirm") == "yes":
         result = {**queue_notices(store, notices), "nothing_sent": True}
