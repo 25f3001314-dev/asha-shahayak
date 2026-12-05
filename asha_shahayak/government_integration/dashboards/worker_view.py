@@ -19,6 +19,7 @@ from ...db.models import (
     PaymentEventLedger, PaymentReconciliationRecord, Worker,
 )
 from ..access import StateScope
+from ..demo_marker import badge, is_demo_asha_id
 from ..tracking import StageState, Timeline, build_timeline
 from ..tracking.stages import NEGATIVE
 from .common import current_stage, iso, rupees
@@ -85,6 +86,7 @@ def stage_rows(db: Session, timeline: Timeline) -> list[dict[str, Any]]:
             "state": view.state.value, "outcome": view.outcome, "verification": view.verification,
             "source_system": view.source_system, "source_mode": view.source_mode,
             "is_synthetic": view.is_synthetic or view.state is StageState.SYNTHETIC,
+            "is_demo": view.is_synthetic or view.state is StageState.SYNTHETIC,
             "source_timestamp": iso(view.source_timestamp), "received_at": iso(view.received_at),
             "last_sync_at": iso(runs.get(event.sync_run_id)) if event and event.sync_run_id else None,
             "ledger_event_id": str(view.event_id) if view.event_id else None,
@@ -149,6 +151,11 @@ def claim_card(db: Session, claim: Claim, *, now: datetime) -> dict[str, Any]:
         .where(ClaimItem.claim_id == claim.id, ClaimItem.status == "active")
         .group_by(IncentiveHead.code, IncentiveHead.name).order_by(IncentiveHead.code)).all()
     paid = paid_amount(db, timeline)
+    # Demo data: the worker is a DEMO worker, or every ledger event of the claim is synthetic.
+    # A claim with any real event is never badged as a demo.
+    worker = db.get(Worker, claim.worker_id)
+    is_demo = timeline.data_origin == "synthetic" or (
+        timeline.data_origin == "none" and worker is not None and is_demo_asha_id(worker.asha_id))
     return {
         "claim_id": str(claim.id), "claim_number": claim.claim_number,
         "period": f"{claim.period_year:04d}-{claim.period_month:02d}",
@@ -168,6 +175,7 @@ def claim_card(db: Session, claim: Claim, *, now: datetime) -> dict[str, Any]:
         "payment": {"confirmed": timeline.payment.confirmed, "status": timeline.payment.status,
                     "note": timeline.payment.note},
         "data_origin": timeline.data_origin, "is_synthetic": timeline.data_origin == "synthetic",
+        "is_demo": is_demo, "demo_badge": badge() if is_demo else None,
         "stale": timeline.stale, "as_of": iso(timeline.as_of),
         "flags": flags, "partial_payment": partial, "stages": stages,
     }
@@ -206,11 +214,13 @@ def build_worker_dashboard(db: Session, worker: Worker, *, period: tuple[int, in
         "has_claim_for_period": bool(in_period),
         "period_note": None if in_period else "No claim is on record for this period (UNKNOWN).",
         "has_synthetic_data": any(c["data_origin"] in ("synthetic", "mixed") for c in cards),
+        "has_demo_data": any(c["is_demo"] for c in cards),
+        "demo_badge": badge() if any(c["is_demo"] for c in cards) else None,
         "statement": [
             {"claim_number": c["claim_number"], "period": c["period"], "voucher_status": c["voucher"]["status"],
              "approved_rupees": c["amounts"]["approved_rupees"], "paid_rupees": c["amounts"]["paid_rupees"],
              "payment_status": c["payment"]["status"], "payment_confirmed": c["payment"]["confirmed"],
-             "data_origin": c["data_origin"], "flags": c["flags"]} for c in cards],
+             "data_origin": c["data_origin"], "is_demo": c["is_demo"], "flags": c["flags"]} for c in cards],
         "claims": cards,
         "grievances": [{"grievance_number": g.grievance_number, "status": g.status, "category": g.category,
                         "claim_id": str(g.claim_id) if g.claim_id else None,

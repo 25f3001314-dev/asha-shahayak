@@ -25,6 +25,7 @@ from ...db.models import (
     VerificationRecord, Worker,
 )
 from ..access import StateScope
+from ..demo_marker import badge, demo_claim_ids
 from ..synchronization import freshness
 from ..tracking.stages import NEGATIVE, stage_for
 from .common import iso, rupees, scoped_worker_ids, worker_filters
@@ -52,10 +53,14 @@ def _claim_rows(db: Session, principal: Principal, scope: StateScope, *condition
                     .join(Worker, Worker.id == Claim.worker_id), Claim)
         .where(Claim.worker_id.in_(scoped_worker_ids(principal, scope)), *conditions)
         .order_by(Claim.status_changed_at).limit(limit)).all()
+    synthetic_only = demo_claim_ids(db, [c.id for c, *_ in rows])
     return [{"claim_number": c.claim_number, "asha_id": asha, "district_code": dist, "block_code": block,
              "period": f"{c.period_year:04d}-{c.period_month:02d}", "status": c.status,
              "amount_rupees": rupees(_amount_value(c)), "status_changed_at": iso(c.status_changed_at),
-             "age_days": (now - c.status_changed_at).days} for c, asha, dist, block in rows]
+             "age_days": (now - c.status_changed_at).days,
+             # Demo data: every ledger event of the claim is synthetic. Any real event removes the badge.
+             "is_demo": c.id in synthetic_only, "demo_badge": badge() if c.id in synthetic_only else None}
+            for c, asha, dist, block in rows]
 
 
 def _amount_value(claim: Claim) -> int | None:
@@ -104,7 +109,8 @@ def _meta(role: str, principal: Principal, scope: StateScope, now: datetime) -> 
             "scope": {"state_code": scope.state_code or "ALL", "district_code": principal.district_code,
                       "block_code": principal.block_code},
             "data_origin_note": "Real and synthetic (demonstration) records are counted separately. "
-                                "A zero means no such record was found, not that the step is healthy."}
+                                "A zero means no such record was found, not that the step is healthy.",
+            "demo_badge": badge()}
 
 
 # --- ANM -----------------------------------------------------------------------------------
@@ -208,7 +214,8 @@ def bcpm_view(db: Session, principal: Principal, scope: StateScope, *, now: date
 def moic_view(db: Session, principal: Principal, scope: StateScope, *, now: datetime | None = None) -> dict:
     now = now or utcnow()
     ids = scoped_worker_ids(principal, scope)
-    queue = _claim_rows(db, principal, scope, Claim.status == CS.MOIC_APPROVAL_PENDING.value, now=now)
+    queue = _claim_rows(db, principal, scope, Claim.status.in_(
+        [CS.MOIC_APPROVAL_PENDING.value, CS.BCPM_VERIFIED.value]), now=now)
     returned = _claim_rows(db, principal, scope, Claim.status == CS.RETURNED_FOR_CORRECTION.value, now=now)
     history = db.execute(
         sa.select(ApprovalHistory, Claim, Worker.asha_id).join(Claim, Claim.id == ApprovalHistory.claim_id)
@@ -256,7 +263,9 @@ def bam_view(db: Session, principal: Principal, scope: StateScope, *, now: datet
         .group_by(PaymentReconciliationRecord.status)).all()
     open_reviews = db.scalar(scope.apply(sa.select(sa.func.count()).select_from(ReconciliationReviewItem),
                                          ReconciliationReviewItem).where(ReconciliationReviewItem.status == "open")) or 0
+    processing = _claim_rows(db, principal, scope, Claim.status == CS.MOIC_APPROVED.value, now=now)
     return {**_meta("bam", principal, scope, now),
+            "processing_queue": processing,
             "financial_batch_status": {
                 "by_status": dict(Counter(b.status for b in batches)),
                 "batches": [{"batch_number": b.batch_number, "status": b.status, "source_mode": b.source_mode,

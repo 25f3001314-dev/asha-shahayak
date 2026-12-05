@@ -4,6 +4,7 @@
   current                     show the database's migration revision
   create-user ...             create a user (the password is prompted for, never an argument)
   retention [--dry-run]       enforce the data-retention policy now
+  demo-story [--state ZZ]     build example worker journeys (badged "डेमो डेटा", never a payment)
 """
 
 import argparse
@@ -78,6 +79,27 @@ def _retention(args: argparse.Namespace) -> int:
     return 0
 
 
+def _demo_story(args: argparse.Namespace) -> int:
+    # Imported here: the integration layer needs the encryption settings, other commands do not.
+    from .government_integration.core.crypto import CryptoUnavailable, SecretBox
+    from .government_integration.demo_story import DemoStoryRefused, build_demo_story
+
+    settings = get_settings()
+    try:
+        box = SecretBox(settings)
+    except CryptoUnavailable as error:
+        raise SystemExit("set ASHA_INTEGRATION_ENCRYPTION_KEYS first (the ledger keeps payloads encrypted)") from error
+    try:
+        with session_scope(settings) as db:
+            result = build_demo_story(db, settings, box, state_code=args.state,
+                                      allow_non_demo_state=args.allow_non_demo_state,
+                                      district_code=args.district, block_code=args.block)
+    except DemoStoryRefused as error:
+        raise SystemExit(f"demo story refused: {error}") from error
+    print(json.dumps(result.as_dict(), indent=2, ensure_ascii=False))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="asha-admin", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -101,6 +123,14 @@ def main(argv: list[str] | None = None) -> int:
     retention = sub.add_parser("retention", help="enforce the retention policy")
     retention.add_argument("--dry-run", action="store_true", help="count, change nothing")
     retention.set_defaults(func=_retention)
+
+    demo = sub.add_parser("demo-story", help="build example worker journeys (demo data, never a payment)")
+    demo.add_argument("--state", default="ZZ", help="the demo state (default ZZ)")
+    demo.add_argument("--allow-non-demo-state", action="store_true",
+                      help="write the demo workers to another state on purpose")
+    demo.add_argument("--district", default="DEMO-D1")
+    demo.add_argument("--block", default="DEMO-B1")
+    demo.set_defaults(func=_demo_story)
 
     args = parser.parse_args(argv)
     return args.func(args)

@@ -23,6 +23,7 @@ from ...db.models import Claim, PaymentEventDetail, Worker
 from ...factset import EvidenceState, Fact, FactSet
 from ...validator import safe_fallback, validate_reply
 from ..access import StateScope
+from ..demo_marker import BADGE_HI, NOTE_HI
 from ..tracking import StageState, build_timeline
 from .common import current_stage
 from .worker_access import worker_for_registered_asha_id
@@ -61,6 +62,19 @@ def period_from_text(text: str, now: datetime) -> tuple[int, int] | None:
     return None
 
 
+def _demo_answer(month: str, timeline, facts: list[Fact]) -> str:
+    """A claim whose only evidence is demo data. It is labelled, it names the demo stage as a
+    demo stage, and it never says money was paid. The real status stays UNKNOWN."""
+    facts.append(Fact("payment_status", None, EvidenceState.UNKNOWN, "synthetic_only"))
+    shown = [s for s in timeline.stages if s.state is StageState.SYNTHETIC]
+    parts = [f"{BADGE_HI}: {NOTE_HI}।", f"{month} का यह दावा उदाहरण है।"]
+    if shown:
+        stage = current_stage(shown)
+        parts.append(f"डेमो में यह चरण {stage.number} तक दिखाया गया है: {STAGE_HI[stage.number]}।")
+    parts.append("यह असली सरकारी रिकॉर्ड नहीं है, इसलिए असली भुगतान की पुष्टि नहीं है और असली चरण UNKNOWN (अज्ञात) है।")
+    return " ".join(parts)
+
+
 def _claim_answer(db: Session, claim: Claim, now: datetime, facts: list[Fact]) -> str:
     month = f"{MONTH_HI[claim.period_month - 1]} {claim.period_year}"
     timeline = build_timeline(db, StateScope.for_state(claim.state_code), claim.id, now=now)
@@ -71,8 +85,7 @@ def _claim_answer(db: Session, claim: Claim, now: datetime, facts: list[Fact]) -
     known = [s for s in timeline.stages if s.state not in (StageState.UNKNOWN, StageState.SYNTHETIC)]
     if not known:
         if timeline.data_origin == "synthetic":
-            facts.append(Fact("payment_status", None, EvidenceState.UNKNOWN, "synthetic_only"))
-            return f"{month} के दावे के लिए केवल डेमो (नकली) डेटा है, असली जानकारी उपलब्ध नहीं है। चरण UNKNOWN (अज्ञात) है।"
+            return _demo_answer(month, timeline, facts)
         facts.append(Fact("payment_status", None, EvidenceState.UNKNOWN, "no_stage_evidence"))
         return f"{month} के दावे के किसी चरण का प्रमाण उपलब्ध नहीं है, इसलिए चरण UNKNOWN (अज्ञात) है।"
     stage = current_stage(known)

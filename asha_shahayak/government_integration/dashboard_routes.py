@@ -91,7 +91,8 @@ async def worker_statement(
 ) -> dict:
     data = await run_in_threadpool(_worker_dashboard, settings, principal, None)
     return {"asha_id": data["profile"]["asha_id"], "generated_at": data["generated_at"],
-            "has_synthetic_data": data["has_synthetic_data"], "statement": data["statement"]}
+            "has_synthetic_data": data["has_synthetic_data"], "has_demo_data": data["has_demo_data"],
+            "demo_badge": data["demo_badge"], "statement": data["statement"]}
 
 
 class GrievanceIn(BaseModel):

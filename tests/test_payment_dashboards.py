@@ -442,7 +442,8 @@ def test_voice_answer_never_presents_synthetic_data_as_a_stage_or_payment(world)
     event(world, claim, "SYN-1", "payment_success", mode=SourceMode.MOCK, verification=VerificationResult.UNVERIFIED, amount=1000)
     db.commit()
     reply, facts = payment_stage_reply(db, world["a"], HINDI_QUERY, now=datetime(2025, 4, 3, tzinfo=timezone.utc))
-    assert "डेमो (नकली)" in reply and "चरण 10" not in reply and "₹" not in reply
+    assert "डेमो डेटा" in reply and "यह डेमो है, उदाहरण के लिए बनाया गया" in reply and "नकली" not in reply
+    assert "भुगतान चरण" not in reply and "₹" not in reply and "पुष्टि नहीं है" in reply
     assert facts.get("payment_status").state is EvidenceState.UNKNOWN
 
 
