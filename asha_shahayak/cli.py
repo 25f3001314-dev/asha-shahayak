@@ -100,6 +100,34 @@ def _demo_story(args: argparse.Namespace) -> int:
     return 0
 
 
+def _delay_alerts(args: argparse.Namespace) -> int:
+    from .notices import NoticeStore, delay_alerts, preview, queue_notices
+
+    settings = get_settings()
+    notices, skipped = delay_alerts(settings)
+    store = NoticeStore(settings.database_path)
+    result = {**queue_notices(store, notices), "nothing_sent": True} if args.queue else preview(notices, skipped, store)
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
+
+
+def _send_notices(args: argparse.Namespace) -> int:
+    import asyncio
+    import csv as csv_module
+
+    from .notices import meta_client, send_pending
+
+    settings = get_settings()
+    with open(args.phones_csv, encoding="utf-8-sig", newline="") as handle:
+        phones = {(row.get("asha_id") or "").strip().upper(): (row.get("phone_number") or "").strip()
+                  for row in csv_module.DictReader(handle)}
+    if meta_client(settings) is None:
+        print("Meta credentials are not set: nothing will be sent, notices stay queued.", file=sys.stderr)
+    result = asyncio.run(send_pending(settings, phones))
+    print(json.dumps(result, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="asha-admin", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -131,6 +159,14 @@ def main(argv: list[str] | None = None) -> int:
     demo.add_argument("--district", default="DEMO-D1")
     demo.add_argument("--block", default="DEMO-B1")
     demo.set_defaults(func=_demo_story)
+
+    alerts = sub.add_parser("delay-alerts", help="find delayed claims of WhatsApp-registered ASHAs (preview; --queue stores)")
+    alerts.add_argument("--queue", action="store_true", help="put the alerts in the outbox (nothing is sent)")
+    alerts.set_defaults(func=_delay_alerts)
+
+    send = sub.add_parser("send-notices", help="send queued notices to the numbers in a CSV (asha_id, phone_number)")
+    send.add_argument("--phones-csv", required=True, help="read for this run only, never stored")
+    send.set_defaults(func=_send_notices)
 
     args = parser.parse_args(argv)
     return args.func(args)

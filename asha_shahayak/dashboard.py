@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData
@@ -21,6 +21,8 @@ from .config import Settings, get_settings
 from .db.engine import session_scope
 from .db.enums import Role, SessionKind
 from .ledger import Ledger
+from .notices import NoticeStore, csv_notices, delay_alerts, queue_notices
+from .notices import preview as notice_preview
 from .registry import AshaRegistry
 from .status import StatusStore
 
@@ -296,6 +298,63 @@ async def upload_status(
     return render(request, data)
 
 
+async def _csv_notice_plan(request: Request, settings: Settings):
+    content = await read_upload(await read_form(request), "file")
+    try:
+        return await run_in_threadpool(csv_notices, settings, content)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=f"CSV error: {error}") from error
+
+
+async def notices_csv_preview(
+    request: Request,
+    principal: Annotated[Principal, Depends(_guard(Permission.DASHBOARD_UPLOAD))],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> JSONResponse:
+    """Count and sample of the Hindi notices an officer CSV would produce. Stores and sends nothing."""
+    notices, skipped, rows = await _csv_notice_plan(request, settings)
+    result = {"rows": rows, **notice_preview(notices, skipped, NoticeStore(settings.database_path))}
+    await audit(settings, principal, "notices.csv_preview", resource_type="status_csv", detail={"rows": rows})
+    return JSONResponse(result, headers=NO_STORE)
+
+
+async def notices_csv_queue(
+    request: Request,
+    principal: Annotated[Principal, Depends(_guard(Permission.DASHBOARD_UPLOAD))],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> JSONResponse:
+    """Queue the notices (needs form field confirm=yes). Queued notices go out only on an explicit send."""
+    form = await read_form(request)
+    if form.get("confirm") != "yes":
+        raise HTTPException(status_code=400, detail="preview first, then repeat with confirm=yes")
+    content = await read_upload(form, "file")
+    try:
+        notices, skipped, rows = await run_in_threadpool(csv_notices, settings, content)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=f"CSV error: {error}") from error
+    result = queue_notices(NoticeStore(settings.database_path), notices)
+    await audit(settings, principal, "notices.csv_queue", resource_type="status_csv",
+                detail={"rows": rows, **result})
+    return JSONResponse({"rows": rows, **result, "nothing_sent": True}, headers=NO_STORE)
+
+
+async def notices_delay_alerts(
+    request: Request,
+    principal: Annotated[Principal, Depends(_guard(Permission.DASHBOARD_UPLOAD))],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> JSONResponse:
+    """Delay alerts for registry-bound ASHAs. Preview by default; form field confirm=yes queues them."""
+    form = await read_form(request)
+    notices, skipped = await run_in_threadpool(delay_alerts, settings)
+    store = NoticeStore(settings.database_path)
+    if form.get("confirm") == "yes":
+        result = {**queue_notices(store, notices), "nothing_sent": True}
+        await audit(settings, principal, "notices.delay_queue", resource_type="delay_alerts", detail=result)
+    else:
+        result = notice_preview(notices, skipped, store)
+    return JSONResponse(result, headers=NO_STORE)
+
+
 async def upload_registry(
     request: Request,
     principal: Annotated[Principal, Depends(_guard(Permission.DASHBOARD_UPLOAD))],
@@ -383,6 +442,9 @@ router.add_api_route(
     response_model=None,
 )
 router.add_api_route("/dashboard/status", upload_status, methods=["POST"])
+router.add_api_route("/dashboard/notices/csv/preview", notices_csv_preview, methods=["POST"])
+router.add_api_route("/dashboard/notices/csv/queue", notices_csv_queue, methods=["POST"])
+router.add_api_route("/dashboard/notices/delay-alerts", notices_delay_alerts, methods=["POST"])
 router.add_api_route("/dashboard/registry", upload_registry, methods=["POST"])
 router.add_api_route("/dashboard/data", upload_dashboard_data, methods=["POST"])
 router.add_api_route(

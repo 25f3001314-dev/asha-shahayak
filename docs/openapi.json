@@ -3356,6 +3356,57 @@
         "summary": "Logout"
       }
     },
+    "/dashboard/notices/csv/preview": {
+      "post": {
+        "description": "Count and sample of the Hindi notices an officer CSV would produce. Stores and sends nothing.",
+        "operationId": "notices_csv_preview_dashboard_notices_csv_preview_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Notices Csv Preview"
+      }
+    },
+    "/dashboard/notices/csv/queue": {
+      "post": {
+        "description": "Queue the notices (needs form field confirm=yes). Queued notices go out only on an explicit send.",
+        "operationId": "notices_csv_queue_dashboard_notices_csv_queue_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Notices Csv Queue"
+      }
+    },
+    "/dashboard/notices/delay-alerts": {
+      "post": {
+        "description": "Delay alerts for registry-bound ASHAs. Preview by default; form field confirm=yes queues them.",
+        "operationId": "notices_delay_alerts_dashboard_notices_delay_alerts_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Notices Delay Alerts"
+      }
+    },
     "/dashboard/payments": {
       "get": {
         "operationId": "payments_page_dashboard_payments_get",
