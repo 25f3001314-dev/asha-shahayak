@@ -44,6 +44,9 @@ LEXICON = {
     # Where is my money: a stage word AND a money word, so "पैसा कब" (payment_status) is unchanged.
     "payment_stage_stage_words": ("स्टेज", "stage", "चरण", "किस पड़ाव", "kis stage"),
     "payment_stage_money_words": ("पैसा", "पैसे", "भुगतान", "payment", "paisa", "paise", "रकम", "पेमेंट"),
+    # A multi-month statement: "मेरा हिसाब", "statement", or a month count with a money word.
+    "payment_statement": ("हिसाब", "hisab", "hisaab", "statement"),
+    "payment_statement_period_words": ("महीने", "महीनों", "months", "mahine"),
 }
 
 
@@ -54,6 +57,12 @@ def classify_intent(text: str) -> str:
         w in normalized for w in LEXICON["payment_stage_money_words"]
     ):
         return "payment_stage"
+    if any(w in normalized for w in LEXICON["payment_statement"]) or (
+        any(w in normalized for w in LEXICON["payment_statement_period_words"])
+        and any(w in normalized for w in LEXICON["payment_stage_money_words"])
+        and any(ch.isdigit() for ch in normalized)
+    ):
+        return "payment_statement"
     if any(
         keyword == normalized or keyword in words
         for keyword in LEXICON["greeting"]
@@ -73,6 +82,8 @@ def intent_reply(intent: str) -> str:
         return "नमस्ते। मैं ASHA Shahayak हूँ। भुगतान से जुड़ी जानकारी के लिए काम, महीना, गिनती और मिली हुई राशि बताएं।"
     if intent == "payment_stage":
         return "भुगतान का चरण देखने के लिए आपकी पहचान सत्यापित होनी चाहिए।"
+    if intent == "payment_statement":
+        return "हिसाब देखने के लिए आपकी पहचान सत्यापित होनी चाहिए।"
     if intent == "payment_status":
         return "रिकॉर्ड से तारीख पक्की नहीं है।"
     if intent == "followup_status":

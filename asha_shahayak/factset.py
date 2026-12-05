@@ -23,8 +23,18 @@ class Fact:
 
 
 class FactSet:
-    def __init__(self, facts: tuple[Fact, ...] = ()) -> None:
+    """Facts that back a reply.
+
+    `lines` is for a reply with several independent lines (one per month in a statement): each
+    entry is (line text, the FactSet for that line). The reply validator then checks every line
+    against its own facts, so one month's evidence can never vouch for another month's line.
+    """
+
+    def __init__(
+        self, facts: tuple[Fact, ...] = (), lines: tuple[tuple[str, "FactSet"], ...] = ()
+    ) -> None:
         self._facts = facts
+        self.lines = lines
 
     def get(self, name: str) -> Fact | None:
         return next((fact for fact in self._facts if fact.name == name), None)
