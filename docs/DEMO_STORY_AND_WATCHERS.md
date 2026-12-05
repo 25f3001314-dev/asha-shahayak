@@ -44,7 +44,7 @@ accepted by PFMS with no bank credit, and one rejected by MOIC.
 * It runs only in the demo state `ZZ`. `--state UP --allow-non-demo-state` writes the same
   demo workers into another state on purpose (use `--district` and `--block` to place them in
   an officer's area). It refuses to reuse a worker or user it did not create.
-* It is idempotent. Demo officer accounts have no valid password hash and cannot sign in.
+* It is idempotent. Demo officer accounts (and one demo ASHA account per demo worker, who records the work and builds the claim so the demo BCPM is a different person) have no valid password hash and cannot sign in.
 
 ## Trying the WhatsApp statement locally
 

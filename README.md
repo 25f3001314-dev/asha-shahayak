@@ -125,12 +125,12 @@ Branch `feature/v4-whatsapp-payment-journey` builds on V3 so an ASHA can ask on 
 
 | Part | Status |
 |---|---|
-| Claim service: record work, build a claim, ANM, BCPM, MOIC, BAM in order, maker-checker, amounts can only go down (`/api/v1/claims`) | Built. Never sets a paid status or writes `paid_amount_paise` |
+| Claim service: record work, build a claim, ANM, BCPM, MOIC, BAM in order, maker-checker (the person who recorded or built a claim cannot decide it either), amounts can only go down (`/api/v1/claims`) | Built. Never sets a paid status or writes `paid_amount_paise` |
 | Source watchers (7, on demand): last seen, health, real and synthetic events counted apart | Built. None is connected to a government system |
 | Demo story: five example ASHAs with full 11-stage timelines, badge "डेमो डेटा", never a confirmed payment (`cli demo-story`) | Built. Mock data only |
 | Stuck-payment view: days at stage, who it waits on, cause only from stored records, otherwise UNKNOWN (`/dashboard/payments?view=stuck`) | Built |
 | Hindi WhatsApp statement, one line per month, per-line validation, voice note path (`मेरा हिसाब`) | Built. Mock-tested; live Meta and Sarvam **not verified** |
-| Delay alerts and officer CSV notices in plain Hindi, preview before queue, dedupe | Built. On demand only |
+| Delay alerts and officer CSV notices in plain Hindi, preview before queue, dedupe | Built. On demand only. Limited to the officer's own block, and a send checks the number against the registry binding |
 | Local demo helpers `cli demo-register` and `cli demo-ask` (demo IDs only, nothing sent) | Built |
 | PDF statement | **Not built** (text and voice only) |
 | Background scheduler for watchers, alerts or sending | **Not built**. Every step runs on demand |
@@ -139,7 +139,7 @@ Branch `feature/v4-whatsapp-payment-journey` builds on V3 so an ASHA can ask on 
 | Link from the WhatsApp registry to platform workers | **Partial**: by ASHA ID only. Phone numbers are not stored (salted hash only), so sending needs a number supplied for that run |
 | Dashboard page for notice preview and queue | **Not built** (JSON routes only) |
 
-Tests: SQLite 654 passed, 235 skipped. PostgreSQL 16: 887 passed, 2 skipped (audio tests need `ffmpeg`). Mutation check: 50 of 50 mutants caught. Details in [`INTEGRATION_TEST_REPORT.md`](INTEGRATION_TEST_REPORT.md).
+Tests: SQLite 668 passed, 248 skipped. PostgreSQL 16: 914 passed, 2 skipped (audio tests need `ffmpeg`). Mutation check: 57 of 57 mutants caught. Details in [`INTEGRATION_TEST_REPORT.md`](INTEGRATION_TEST_REPORT.md).
 
 ## Configuration
 

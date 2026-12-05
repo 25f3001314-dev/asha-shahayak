@@ -158,7 +158,8 @@ Partial or not built in V4:
   reason or a recorded gap, otherwise UNKNOWN.
 * **The registry is linked to platform workers by ASHA ID only.** Phone numbers are not stored, only a
   salted hash, so an outbound number is supplied per run or taken from the ASHA's own incoming message.
-* **The notice outbox is in the legacy SQLite file**, not the platform database, and has no dashboard page.
+* **The notice outbox is in the legacy SQLite file**, not the platform database, and has no dashboard page. It has a
+  manual retention command (`cli purge-notices`), not a scheduled one.
 * **The claim service writes no ledger events for stages 1 to 6.** The claim status and approval history
   are the record. Stages 7 to 11 come from the ledger only.
 

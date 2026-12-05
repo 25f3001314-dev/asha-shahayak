@@ -32,6 +32,13 @@ not built and not needed.**
 - `status.STAGE_LABELS` extracted from `whatsapp.build_reply` (same strings).
 - `voice_status.payment_stage_reply` is unchanged (still one latest claim, or up to 3 of one period).
 
+### Statement behaviour added after review
+
+- Each line is validated against its own facts. A failing line is dropped and a note says some months
+  are not shown; the generic fallback is used only when every line fails.
+- The number of months is read from whole words only ("दोबारा" no longer means two).
+- Demo claims with no ledger events yet are still badged when the worker's ASHA ID is a demo ID.
+
 ## Delay alerts
 
 `notices.delay_alerts` finds open claims of registry-bound ASHAs whose stage age passed the threshold
@@ -39,6 +46,10 @@ not built and not needed.**
 message: "{month} का दावा {N} दिन से रुका है: {who it waits on}।" plus the next-step line, validated.
 No date, amount or cause is added.
 
+- Scope: the dashboard route builds alerts only for workers the signed-in officer reaches (the same
+  `worker_filters` as the stuck view: state, district, block). Other bound ASHAs are counted as
+  `outside_your_scope` and never named. An account with no block, and the shared officer token (it
+  names no block), get nothing. Only the local CLI (no officer account) is unscoped.
 - On demand only: `python -m asha_shahayak.cli delay-alerts` (preview) and `... delay-alerts --queue`;
   admin route `POST /dashboard/notices/delay-alerts` (preview, `confirm=yes` queues). No background worker.
 - Dedupe: `notice_outbox.dedupe_key` is UNIQUE (`delay:<claim>:<waiting on>:<stage start date>`). A new
@@ -55,6 +66,11 @@ turns the rows into one notice per registry-bound ASHA ("आपके {head} ({m
 - `POST /dashboard/notices/csv/queue` with `confirm=yes`: queues; never sends.
 - Permission: the existing `DASHBOARD_UPLOAD`. Rows without an ASHA ID, or for an ASHA the registry
   has not bound, produce no notice.
+- Scope: a row for an ASHA outside the uploader's state, district or block is skipped as
+  `outside_your_scope` (also when no platform worker can prove her scope), and its text never
+  appears in the preview sample.
+- A `paid` row is the block's own record, typed by an officer. The notice says so: "यह ब्लॉक का अपना
+  रिकॉर्ड है, बैंक की पुष्टि नहीं।" It is never bank evidence.
 
 ## Sending
 
@@ -66,8 +82,19 @@ phone number, and the registry stores only a hash, so a number is never read fro
 - automatically right after a bound ASHA writes to the bot (`WA_REPLY=1`), when her number is known
   and the WhatsApp 24-hour window is open.
 
+Before each send the number given for an ASHA must be the one the registry bound to her
+(`AshaRegistry.resolve_sender(number) == asha_id`). A typo or swapped row is counted as
+`phone_mismatch`, nothing is sent and the notice stays queued.
+
 Without Meta credentials nothing is sent and the notices stay queued. A failed send is retried up to 3
 times. The stored text is hashed at queue time and not sent if it changed.
+
+## Retention
+
+The outbox holds notice text, which can contain an amount. `python -m asha_shahayak.cli purge-notices
+--days 90` deletes sent and failed notices older than that; queued notices are never purged. The outbox
+stays in the legacy SQLite file (not moved to the platform database in this change: that needs a
+migration and a scheduled retention job, which do not exist yet). Nothing runs the purge by itself.
 
 ## Limits
 
