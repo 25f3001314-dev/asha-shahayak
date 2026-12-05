@@ -19,6 +19,7 @@ from .auth.tokens import auth_is_configured
 from .config import Settings, get_settings
 from .connectors.routes import router as payments_router
 from .government_integration.routes import router as integration_router
+from .claims_service.routes import router as claims_router
 from .government_integration.dashboard_routes import router as payment_dashboard_router
 from .government_integration.console_routes import page_router as console_page_router, router as console_router
 from .complaints import ComplaintStore
@@ -132,6 +133,7 @@ app.include_router(auth_router)
 app.include_router(payments_router)
 app.include_router(integration_router)
 app.include_router(payment_dashboard_router)
+app.include_router(claims_router)
 app.include_router(console_router)
 app.include_router(console_page_router)
 app.include_router(dashboard_router)
