@@ -44,7 +44,7 @@ from .government_integration.dashboards.stuck_payments import (
 )
 from .government_integration.dashboards.voice_status import MONTH_HI, MONTH_KEYS, WAITING_HI
 from .government_integration.dashboards.worker_access import worker_for_registered_asha_id
-from .government_integration.demo_marker import BADGE_HI, NOTE_HI, demo_claim_ids
+from .government_integration.demo_marker import BADGE_HI, NOTE_HI, demo_claim_ids, is_demo_asha_id
 from .registry import AshaRegistry
 from .status import STAGE_LABELS, StatusStore
 from .validator import validate_reply
@@ -233,7 +233,10 @@ def csv_notices(settings: Settings, content: bytes) -> tuple[list[Notice], list[
             else:
                 line = f"आपके {label} का भुगतान अब ब्लॉक रिकॉर्ड में {STAGE_LABELS[row['stage']]} चरण पर है।"
             pairs.append((line, FactSet(tuple(facts))))
-        text = "\n".join([*[line for line, _ in pairs], NEXT_STEP])
+        lines = [line for line, _ in pairs]
+        if is_demo_asha_id(asha_id):
+            lines.insert(0, f"{BADGE_HI}: {NOTE_HI}।")  # a demo ASHA's notice is never mistaken for a real one
+        text = "\n".join([*lines, NEXT_STEP])
         digest = hashlib.sha256(text.encode()).hexdigest()[:20]
         notices.append(Notice(asha_id, KIND_CSV, f"csv:{asha_id}:{digest}", text, FactSet(lines=tuple(pairs))))
     good, skipped = _only_valid(notices, skipped)

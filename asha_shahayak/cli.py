@@ -5,6 +5,8 @@
   create-user ...             create a user (the password is prompted for, never an argument)
   retention [--dry-run]       enforce the data-retention policy now
   demo-story [--state ZZ]     build example worker journeys (badged "डेमो डेटा", never a payment)
+  demo-register --phone N     bind a demo ASHA (DEMO-ASHA-*) to a test phone so WhatsApp replies can be tried
+  demo-ask --phone N "text"   print the reply the WhatsApp bot would give (no Meta, nothing is sent)
 """
 
 import argparse
@@ -100,6 +102,44 @@ def _demo_story(args: argparse.Namespace) -> int:
     return 0
 
 
+DEMO_ASHA_PREFIX = "DEMO-ASHA-"
+
+
+def _demo_register(args: argparse.Namespace) -> int:
+    """Demo only: register a demo ASHA ID against a test phone, exactly as the bot's own
+    registration does. Only DEMO-ASHA-* IDs are accepted. The registry keeps a hash, not the number."""
+    from .registry import AshaRegistry
+
+    settings = get_settings()
+    asha_id = args.asha_id.strip().upper()
+    if not asha_id.startswith(DEMO_ASHA_PREFIX):
+        raise SystemExit(f"only demo IDs starting with {DEMO_ASHA_PREFIX} can be registered here")
+    if not settings.session_salt:
+        raise SystemExit("set ASHA_SESSION_SALT first (the registry stores only a salted hash of the phone)")
+    registry = AshaRegistry(settings.database_path, settings.session_salt)
+    registry.import_csv(f"asha_id,phone_number\n{asha_id},{args.phone}\n".encode())
+    if not registry.bind_sender(asha_id, args.phone):
+        raise SystemExit("this demo ASHA ID is already bound to a different phone")
+    print(f"{asha_id} is now bound to the given test phone (only a hash is stored)")
+    return 0
+
+
+def _demo_ask(args: argparse.Namespace) -> int:
+    """Demo only: the same reply code the WhatsApp webhook uses, run locally. Nothing is sent."""
+    from .factset import FactSet
+    from .validator import safe_fallback, validate_reply
+    from .whatsapp import FORMAT_HINT, reply_context_for_text
+
+    settings = get_settings()
+    try:
+        reply, facts = reply_context_for_text(args.text, "DEMO-LOCAL", settings, args.phone)
+    except Exception:  # the webhook answers with the same hint when a message cannot be understood
+        reply, facts = FORMAT_HINT, FactSet()
+    ok, _reasons = validate_reply(reply, facts or FactSet())
+    print(reply if ok else safe_fallback("DEMO-LOCAL"))
+    return 0
+
+
 def _delay_alerts(args: argparse.Namespace) -> int:
     from .notices import NoticeStore, delay_alerts, preview, queue_notices
 
@@ -159,6 +199,16 @@ def main(argv: list[str] | None = None) -> int:
     demo.add_argument("--district", default="DEMO-D1")
     demo.add_argument("--block", default="DEMO-B1")
     demo.set_defaults(func=_demo_story)
+
+    register = sub.add_parser("demo-register", help="bind a demo ASHA (DEMO-ASHA-*) to a test phone")
+    register.add_argument("--phone", required=True, help="a test number; stored only as a salted hash")
+    register.add_argument("--asha-id", default="DEMO-ASHA-001")
+    register.set_defaults(func=_demo_register)
+
+    ask = sub.add_parser("demo-ask", help="print the WhatsApp bot's reply to a message (nothing is sent)")
+    ask.add_argument("--phone", required=True)
+    ask.add_argument("text")
+    ask.set_defaults(func=_demo_ask)
 
     alerts = sub.add_parser("delay-alerts", help="find delayed claims of WhatsApp-registered ASHAs (preview; --queue stores)")
     alerts.add_argument("--queue", action="store_true", help="put the alerts in the outbox (nothing is sent)")

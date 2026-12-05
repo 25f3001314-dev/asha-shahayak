@@ -1,0 +1,4 @@
+asha_id,month,head,claimed_amount,approved_amount,stage,stage_date
+DEMO-ASHA-001,november,टीकाकरण,1000,1000,moic_pending,2026-11-20
+DEMO-ASHA-002,november,संस्थागत प्रसव,600,600,bam_pending,2026-11-22
+DEMO-ASHA-004,november,टीकाकरण,1000,1000,bam_pending,2026-11-25
