@@ -6,6 +6,14 @@ from pathlib import Path
 from .extraction import MONTHS
 
 
+#: How each block-record stage is said to an ASHA (used by the reply, the statement and the notices).
+STAGE_LABELS = {
+    "anm_pending": "ANM voucher pending",
+    "moic_pending": "MOIC approval pending",
+    "bam_pending": "BAM payment pending",
+}
+
+
 class StatusStore:
     columns = {
         "asha_id", "month", "head", "claimed_amount", "approved_amount",

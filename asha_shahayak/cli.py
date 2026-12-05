@@ -4,6 +4,9 @@
   current                     show the database's migration revision
   create-user ...             create a user (the password is prompted for, never an argument)
   retention [--dry-run]       enforce the data-retention policy now
+  demo-story [--state ZZ]     build example worker journeys (badged "डेमो डेटा", never a payment)
+  demo-register --phone N     bind a demo ASHA (DEMO-ASHA-*) to a test phone so WhatsApp replies can be tried
+  demo-ask --phone N "text"   print the reply the WhatsApp bot would give (no Meta, nothing is sent)
 """
 
 import argparse
@@ -78,6 +81,102 @@ def _retention(args: argparse.Namespace) -> int:
     return 0
 
 
+def _demo_story(args: argparse.Namespace) -> int:
+    # Imported here: the integration layer needs the encryption settings, other commands do not.
+    from .government_integration.core.crypto import CryptoUnavailable, SecretBox
+    from .government_integration.demo_story import DemoStoryRefused, build_demo_story
+
+    settings = get_settings()
+    try:
+        box = SecretBox(settings)
+    except CryptoUnavailable as error:
+        raise SystemExit("set ASHA_INTEGRATION_ENCRYPTION_KEYS first (the ledger keeps payloads encrypted)") from error
+    try:
+        with session_scope(settings) as db:
+            result = build_demo_story(db, settings, box, state_code=args.state,
+                                      allow_non_demo_state=args.allow_non_demo_state,
+                                      district_code=args.district, block_code=args.block)
+    except DemoStoryRefused as error:
+        raise SystemExit(f"demo story refused: {error}") from error
+    print(json.dumps(result.as_dict(), indent=2, ensure_ascii=False))
+    return 0
+
+
+DEMO_ASHA_PREFIX = "DEMO-ASHA-"
+
+
+def _demo_register(args: argparse.Namespace) -> int:
+    """Demo only: register a demo ASHA ID against a test phone, exactly as the bot's own
+    registration does. Only DEMO-ASHA-* IDs are accepted. The registry keeps a hash, not the number."""
+    from .registry import AshaRegistry
+
+    settings = get_settings()
+    asha_id = args.asha_id.strip().upper()
+    if not asha_id.startswith(DEMO_ASHA_PREFIX):
+        raise SystemExit(f"only demo IDs starting with {DEMO_ASHA_PREFIX} can be registered here")
+    if not settings.session_salt:
+        raise SystemExit("set ASHA_SESSION_SALT first (the registry stores only a salted hash of the phone)")
+    registry = AshaRegistry(settings.database_path, settings.session_salt)
+    registry.import_csv(f"asha_id,phone_number\n{asha_id},{args.phone}\n".encode())
+    if not registry.bind_sender(asha_id, args.phone):
+        raise SystemExit("this demo ASHA ID is already bound to a different phone")
+    print(f"{asha_id} is now bound to the given test phone (only a hash is stored)")
+    return 0
+
+
+def _demo_ask(args: argparse.Namespace) -> int:
+    """Demo only: the same reply code the WhatsApp webhook uses, run locally. Nothing is sent."""
+    from .factset import FactSet
+    from .validator import safe_fallback, validate_reply
+    from .whatsapp import FORMAT_HINT, reply_context_for_text
+
+    settings = get_settings()
+    try:
+        reply, facts = reply_context_for_text(args.text, "DEMO-LOCAL", settings, args.phone)
+    except Exception:  # the webhook answers with the same hint when a message cannot be understood
+        reply, facts = FORMAT_HINT, FactSet()
+    ok, _reasons = validate_reply(reply, facts or FactSet())
+    print(reply if ok else safe_fallback("DEMO-LOCAL"))
+    return 0
+
+
+def _delay_alerts(args: argparse.Namespace) -> int:
+    from .notices import NoticeStore, delay_alerts, preview, queue_notices
+
+    settings = get_settings()
+    notices, skipped = delay_alerts(settings, principal=None)
+    store = NoticeStore(settings.database_path)
+    result = {**queue_notices(store, notices), "nothing_sent": True} if args.queue else preview(notices, skipped, store)
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
+
+
+def _send_notices(args: argparse.Namespace) -> int:
+    import asyncio
+    import csv as csv_module
+
+    from .notices import meta_client, send_pending
+
+    settings = get_settings()
+    with open(args.phones_csv, encoding="utf-8-sig", newline="") as handle:
+        phones = {(row.get("asha_id") or "").strip().upper(): (row.get("phone_number") or "").strip()
+                  for row in csv_module.DictReader(handle)}
+    if meta_client(settings) is None:
+        print("Meta credentials are not set: nothing will be sent, notices stay queued.", file=sys.stderr)
+    result = asyncio.run(send_pending(settings, phones))
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+def _purge_notices(args: argparse.Namespace) -> int:
+    from .notices import NoticeStore
+
+    settings = get_settings()
+    removed = NoticeStore(settings.database_path).purge(args.days)
+    print(json.dumps({"purged": removed, "older_than_days": args.days}))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="asha-admin", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -101,6 +200,36 @@ def main(argv: list[str] | None = None) -> int:
     retention = sub.add_parser("retention", help="enforce the retention policy")
     retention.add_argument("--dry-run", action="store_true", help="count, change nothing")
     retention.set_defaults(func=_retention)
+
+    demo = sub.add_parser("demo-story", help="build example worker journeys (demo data, never a payment)")
+    demo.add_argument("--state", default="ZZ", help="the demo state (default ZZ)")
+    demo.add_argument("--allow-non-demo-state", action="store_true",
+                      help="write the demo workers to another state on purpose")
+    demo.add_argument("--district", default="DEMO-D1")
+    demo.add_argument("--block", default="DEMO-B1")
+    demo.set_defaults(func=_demo_story)
+
+    register = sub.add_parser("demo-register", help="bind a demo ASHA (DEMO-ASHA-*) to a test phone")
+    register.add_argument("--phone", required=True, help="a test number; stored only as a salted hash")
+    register.add_argument("--asha-id", default="DEMO-ASHA-001")
+    register.set_defaults(func=_demo_register)
+
+    ask = sub.add_parser("demo-ask", help="print the WhatsApp bot's reply to a message (nothing is sent)")
+    ask.add_argument("--phone", required=True)
+    ask.add_argument("text")
+    ask.set_defaults(func=_demo_ask)
+
+    alerts = sub.add_parser("delay-alerts", help="find delayed claims of WhatsApp-registered ASHAs (preview; --queue stores)")
+    alerts.add_argument("--queue", action="store_true", help="put the alerts in the outbox (nothing is sent)")
+    alerts.set_defaults(func=_delay_alerts)
+
+    send = sub.add_parser("send-notices", help="send queued notices to the numbers in a CSV (asha_id, phone_number)")
+    send.add_argument("--phones-csv", required=True, help="read for this run only, never stored")
+    send.set_defaults(func=_send_notices)
+
+    purge = sub.add_parser("purge-notices", help="delete sent and failed notices older than N days (queued stay)")
+    purge.add_argument("--days", type=int, default=90)
+    purge.set_defaults(func=_purge_notices)
 
     args = parser.parse_args(argv)
     return args.func(args)

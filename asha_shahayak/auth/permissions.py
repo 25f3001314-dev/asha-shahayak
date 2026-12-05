@@ -53,6 +53,14 @@ class Permission(StrEnum):
     TRACKING_MOIC = "tracking:moic"
     TRACKING_BAM = "tracking:bam"
     TRACKING_REGION = "tracking:region"  # district and state pipeline view
+    # Claim workflow inside this platform. None of these pays anything: the last officer step
+    # (BAM) only records that the financial record was processed. Payment evidence comes from
+    # an attested import or a live official connector, never from these permissions.
+    CLAIMS_RECORD = "claims:record"  # record work, build and resubmit a claim (ASHA: own only)
+    CLAIMS_VERIFY = "claims:verify"  # ANM: verify the work of assigned ASHAs
+    CLAIMS_ENTER = "claims:enter"  # BCPM: enter the verified claim
+    CLAIMS_APPROVE = "claims:approve"  # MOIC: approve the claim
+    CLAIMS_PROCESS = "claims:process"  # BAM: process the financial record
 
 
 _BLOCK_OFFICER = frozenset(
@@ -65,6 +73,8 @@ _BLOCK_OFFICER = frozenset(
         Permission.DASHBOARD_REGISTRY_RESET,
         Permission.DASHBOARD_REVIEW_COMPLAINTS,
         Permission.TRACKING_BCPM,
+        Permission.CLAIMS_RECORD,
+        Permission.CLAIMS_ENTER,
     }
 )
 
@@ -72,18 +82,18 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     Role.ASHA: frozenset(
         {
             Permission.AUTH_SELF, Permission.CHAT_USE, Permission.WORKER_PAYMENTS_VIEW,
-            Permission.WORKER_GRIEVANCE_RAISE,
+            Permission.WORKER_GRIEVANCE_RAISE, Permission.CLAIMS_RECORD,
         }
     ),
-    Role.ANM: frozenset({Permission.AUTH_SELF, Permission.TRACKING_ANM}),
+    Role.ANM: frozenset({Permission.AUTH_SELF, Permission.TRACKING_ANM, Permission.CLAIMS_VERIFY}),
     Role.BCPM: _BLOCK_OFFICER,
-    Role.MOIC: frozenset({Permission.AUTH_SELF, Permission.TRACKING_MOIC}),
+    Role.MOIC: frozenset({Permission.AUTH_SELF, Permission.TRACKING_MOIC, Permission.CLAIMS_APPROVE}),
     # The BAM handles the financial record and the payment file, so the BAM reconciles.
     Role.BAM: frozenset(
         {
             Permission.AUTH_SELF, Permission.PAYMENTS_IMPORT, Permission.PAYMENTS_ATTEST,
             Permission.LEDGER_READ, Permission.RECONCILE_VIEW, Permission.RECONCILE_RUN,
-            Permission.RECONCILE_RESOLVE, Permission.TRACKING_BAM,
+            Permission.RECONCILE_RESOLVE, Permission.TRACKING_BAM, Permission.CLAIMS_PROCESS,
         }
     ),
     # District and state officers read payment history and the review queue; they do not decide it.

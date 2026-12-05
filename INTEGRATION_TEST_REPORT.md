@@ -18,10 +18,10 @@ credential for one exists. Numbers are from the final run on branch
 
 | Run | Command | Result |
 |---|---|---|
-| SQLite | `.venv/bin/python -m pytest -q -p no:cacheprovider` | **587 passed, 186 skipped** |
-| PostgreSQL 16 | `/projects/sandbox/.pgtest/run.sh .venv/bin/python -m pytest -q -p no:cacheprovider` | **771 passed, 2 skipped** |
+| SQLite | `.venv/bin/python -m pytest -q -p no:cacheprovider` | **668 passed, 248 skipped** (V4 branch after the review fixes; 654/235 before them; V3 alone was 587 passed, 186 skipped) |
+| PostgreSQL 16 | `/projects/sandbox/.pgtest/run.sh .venv/bin/python -m pytest -q -p no:cacheprovider` | **914 passed, 2 skipped** (V4 branch after the review fixes; 887/2 before them; V3 alone was 771 passed, 2 skipped) |
 | Integration profile, SQLite | `.venv/bin/python -m pytest -q -p no:cacheprovider -m govint` | 232 passed, 127 skipped, 414 deselected |
-| Migrations | `alembic upgrade head --sql` | Runs 0001 to 0009 |
+| Migrations | `alembic upgrade head --sql` | Runs 0001 to 0009 (V4 added no migration) |
 | Model and migration drift | `test_models_and_migrations_have_not_drifted` | Passes |
 
 The skips on SQLite are the PostgreSQL variants of each database test (they run in the PostgreSQL
@@ -71,7 +71,39 @@ credentials never returned (`test_credentials_are_encrypted_and_never_returned`)
 exists (`test_no_approval_or_payment_endpoint_is_exposed`); no speech or language service import
 (`test_the_integration_package_imports_no_speech_or_language_service`).
 
+## V4 additions (branch `feature/v4-whatsapp-payment-journey`)
+
+Still synthetic and mocked: no government endpoint, no live Meta, no live Sarvam. New test files:
+`tests/test_claims_service.py`, `test_demo_story.py`, `test_stuck_payments.py`, `test_statement_notices.py`,
+`test_demo_walkthrough.py`. The commands in `DEMO_WALKTHROUGH_HI.md` were run on a scratch database and
+their Hindi output matched the guide; the web pages were fetched with a real uvicorn and curl (login,
+stuck view, CSV preview and queue).
+
+**Review of 2026-12-05 (8 issues, each fixed or answered):** delay alerts and CSV notices are limited to the
+officer's own workers and the preview sample no longer shows other blocks (fixed, 3 tests plus a route test); a
+send checks the number against the registry binding (fixed); maker-checker now counts recording and building
+(fixed; the demo generator uses a separate demo ASHA account so demo data still builds); the demo badge covers a
+demo-ASHA claim with no ledger events (fixed, tested in alerts, statement and stuck view); the outbox stays in
+the status SQLite file, with a purge command added as the review allowed (not moved: a migration and a
+retention job are a larger change, listed as a limit); a `paid` CSV notice now says it is the block's record and
+not bank confirmation, and remains an officer-asserted VERIFIED block fact (changed wording, not excluded); month
+words match whole words only and a failing statement line is dropped alone (fixed, tested).
+
+**What V4 did not verify:** live Meta and Sarvam (mock only); any real WhatsApp delivery; a PDF (not built);
+a background scheduler (not built); any government system; a rejection reason (not stored); a registry to
+platform worker link beyond the ASHA ID; phone numbers (never stored); browser rendering of the new pages.
+
 ## Mutation check
+
+V4 added 14 mutants, and the review fixes added 8 more (57 in total, all caught in the final run of `/projects/sandbox/.pgtest/mutate.py`). The 8 are: delay alerts and CSV notices ignoring the officer's block, a send without the registry number check, the maker of a claim deciding it, a demo claim with no events losing the badge, number words matching inside other words, one bad statement line blanking the reply, and purge deleting queued notices. The first 14:
+any role acting at any claim stage; a stage skipped; an amount raised; a paid-looking status written by the
+BAM step; the claim view reporting a payment as confirmed; mock ledger events no longer forced to
+unverified; a demo response shown as a confirmed payment; statement lines not validated one by one; the
+statement showing another worker's claims; the statement answering a sender with no worker; the stuck view
+ignoring the officer's area or failing open without a block; a CSV notice sent to an unbound ASHA; a demo
+ASHA's notice losing the badge. The webhook replay mutant used to survive because replay has two layers
+(an explicit check and a unique key). It now removes both.
+
 
 `tools/mutation_check.py` removes one protection at a time and runs the tests that should notice. With
 the older security mutants from `/projects/sandbox/.pgtest/mutate.py` (not in the repository), **36 of 36

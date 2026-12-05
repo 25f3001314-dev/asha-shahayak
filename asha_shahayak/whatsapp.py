@@ -28,10 +28,13 @@ from .session import QueryMemory, sender_hash
 from .reconciliation import reconcile_saved_text
 from .registry import AshaRegistry
 from .storage import IntakeStore
-from .status import StatusStore
+from .status import STAGE_LABELS, StatusStore
 from .tts import synthesize_hindi
 from .validator import safe_fallback, validate_reply
-from .government_integration.dashboards.voice_status import whatsapp_payment_stage_reply
+from .government_integration.dashboards.voice_status import (
+    whatsapp_payment_stage_reply,
+    whatsapp_statement_reply,
+)
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -225,12 +228,7 @@ def build_reply(result: dict, receipt_id: str) -> str:
                 f"स्थिति की तारीख: {status.get('stage_date') or 'तारीख नहीं दी गई'}।"
             )
         else:
-            labels = {
-                "anm_pending": "ANM voucher pending",
-                "moic_pending": "MOIC approval pending",
-                "bam_pending": "BAM payment pending",
-            }
-            lines.append(f"ब्लॉक रिकॉर्ड में स्थिति: {labels[stage]}।")
+            lines.append(f"ब्लॉक रिकॉर्ड में स्थिति: {STAGE_LABELS[stage]}।")
             lines.append(
                 "सामान्य चक्र के अनुसार, पक्का नहीं: 20 तारीख ANM voucher, "
                 "28 तारीख MOIC approval, अगले महीने की 5 तारीख BAM payment।"
@@ -392,6 +390,10 @@ def reply_context_for_text(
             re.escape(spoken_name), head, normalized_text, flags=re.IGNORECASE
         )
     claim = extract_claim(normalized_text)
+    if claim.activity is None and classify_intent(text) == "payment_statement":
+        # One Hindi line per month, same binding rule: demo or unbound senders get NOT_SHOWN.
+        verified_asha_id = resolved_asha_id if registration_active and demo_asha_id is None else None
+        return whatsapp_statement_reply(text, settings, verified_asha_id, receipt_id)
     if claim.activity is None and classify_intent(text) == "payment_stage":
         # Answered from payment ledger events only, and only for an ASHA the registry bound to
         # this phone. The demo/pre-resolved ID is not a verified binding, so it gets no records.
@@ -472,6 +474,23 @@ def reply_for_text(
     )[0]
 
 
+async def _deliver_queued_notices(settings: Settings, to: str) -> None:
+    """Queued delay alerts and officer notices for this ASHA go out right after her own message.
+
+    Her number is known now (she just wrote) and the 24-hour window is open; the registry keeps
+    only a hash, so this is the one place a number is available without being stored."""
+    import os
+    from .notices import NoticeStore, send_pending
+    if not to or os.environ.get("WA_REPLY") != "1" or not settings.session_salt:
+        return
+    try:
+        asha_id = AshaRegistry(settings.database_path, settings.session_salt).resolve_sender(to)
+        if asha_id and NoticeStore(settings.database_path).pending(asha_id):
+            await send_pending(settings, {asha_id: to})
+    except Exception as error:
+        logger.warning("queued notice delivery failed: %s", type(error).__name__)
+
+
 async def _process_message(
     message: dict[str, Any],
     payload: dict[str, Any],
@@ -495,6 +514,7 @@ async def _process_message(
             facts = FactSet()
             failed = True
         await send_reply(settings, to, reply, facts, receipt_id)
+        await _deliver_queued_notices(settings, to)
         if failed:
             return False
         return

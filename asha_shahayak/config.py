@@ -30,6 +30,9 @@ class Settings(BaseSettings):
         SecretStr(""), validation_alias=AliasChoices("ASHA_INTEGRATION_HASH_KEY")
     )
     integration_payload_retention_days: int = 90
+    # Days at one stage after which a claim is listed as stuck, per stage code (anm, bcpm, moic, bam,
+    # fams, pfms, bank, reconciliation, asha). Missing codes use the defaults in dashboards/stuck_payments.py.
+    stuck_after_days: dict[str, int] = Field(default_factory=dict)
     # Calls per minute per caller address on the webhook, import and console endpoints (0 = off).
     # In-process only: see government_integration/rate_limit.py.
     integration_rate_limit_per_minute: int = 120

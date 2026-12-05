@@ -72,6 +72,13 @@ class AshaRegistry:
             rows = db.execute("SELECT asha_id FROM asha_registry").fetchall()
         return {row["asha_id"] for row in rows}
 
+    def bound_ids(self) -> set[str]:
+        """ASHA IDs whose phone the registry has bound (the sender proved the number)."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT asha_id FROM asha_registry WHERE bound_phone_hash IS NOT NULL").fetchall()
+        return {row["asha_id"] for row in rows}
+
     def bind_sender(self, asha_id: str, sender: str) -> bool:
         phone_hash = sender_hash(sender, self.salt)
         with self._connect() as db:

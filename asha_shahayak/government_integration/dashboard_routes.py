@@ -26,6 +26,7 @@ from .access import StateScope
 from .dashboards.common import ScopeError
 from .dashboards.grievance import GrievanceError, raise_grievance
 from .dashboards.officer_views import VIEWS
+from .dashboards.stuck_payments import stuck_view
 from .dashboards.worker_access import worker_for_principal
 from .dashboards.worker_view import build_worker_dashboard, parse_period
 
@@ -38,6 +39,11 @@ _PROBLEMS = {"not_found": "Error: that claim or payment event was not found amon
 _VIEW_PERMISSION = {"anm": Permission.TRACKING_ANM, "bcpm": Permission.TRACKING_BCPM,
                     "moic": Permission.TRACKING_MOIC, "bam": Permission.TRACKING_BAM,
                     "region": Permission.TRACKING_REGION}
+
+
+#: The stuck-claims view is for these tracking roles (BCPM, MOIC, BAM, district and state). No new grant.
+_STUCK_PERMISSIONS = (Permission.TRACKING_BCPM, Permission.TRACKING_MOIC, Permission.TRACKING_BAM,
+                      Permission.TRACKING_REGION)
 
 
 def _no_worker() -> HTTPException:
@@ -74,6 +80,17 @@ def _officer_view(settings: Settings, principal: Principal, view: str, period=No
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail=str(error)) from error
 
 
+def _stuck_view(settings: Settings, principal: Principal) -> dict:
+    scope = StateScope.for_principal(principal)
+    if not scope.all_states and not scope.state_code:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="no state is assigned to this account")
+    try:
+        with session_scope(settings) as db:
+            return stuck_view(db, principal, scope, thresholds=settings.stuck_after_days)
+    except ScopeError as error:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=str(error)) from error
+
+
 # --- ASHA ------------------------------------------------------------------------------------
 @router.get("/api/v1/worker/dashboard")
 async def worker_dashboard(
@@ -91,7 +108,8 @@ async def worker_statement(
 ) -> dict:
     data = await run_in_threadpool(_worker_dashboard, settings, principal, None)
     return {"asha_id": data["profile"]["asha_id"], "generated_at": data["generated_at"],
-            "has_synthetic_data": data["has_synthetic_data"], "statement": data["statement"]}
+            "has_synthetic_data": data["has_synthetic_data"], "has_demo_data": data["has_demo_data"],
+            "demo_badge": data["demo_badge"], "statement": data["statement"]}
 
 
 class GrievanceIn(BaseModel):
@@ -147,11 +165,21 @@ for _view in _VIEW_PERMISSION:
     router.add_api_route(f"/api/v1/tracking/{_view}", _officer_route(_view), methods=["GET"])
 
 
+@router.get("/api/v1/tracking/stuck")
+async def tracking_stuck(request: Request, settings: Annotated[Settings, Depends(get_settings)]) -> dict:
+    principal = await authenticate_request(request, settings)
+    if principal is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="authentication required")
+    if not any(principal.has(p) for p in _STUCK_PERMISSIONS):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="permission denied")
+    return await run_in_threadpool(_stuck_view, settings, principal)
+
+
 # --- Page ------------------------------------------------------------------------------------
 @router.get("/dashboard/payments", response_class=HTMLResponse)
 async def payments_page(
     request: Request, settings: Annotated[Settings, Depends(get_settings)],
-    view: Literal["anm", "bcpm", "moic", "bam", "region"] | None = None, period: str | None = None,
+    view: Literal["anm", "bcpm", "moic", "bam", "region", "stuck"] | None = None, period: str | None = None,
     recorded: str | None = None, problem: str | None = None,
 ):
     principal = await authenticate_request(request, settings, allow_cookie=True)
@@ -165,7 +193,8 @@ async def payments_page(
         message = _PROBLEMS[problem]
     data = {"signed_in_as": principal.username, "message": message, "kind": None, "view": None,
             "can_sign_out": principal.session_id is not None, "worker": None, "officer": None,
-            "officer_views": [v for v, p in _VIEW_PERMISSION.items() if principal.has(p)],
+            "officer_views": [v for v, p in _VIEW_PERMISSION.items() if principal.has(p)]
+            + (["stuck"] if any(principal.has(p) for p in _STUCK_PERMISSIONS) else []),
             "csrf_token": csrf_token(settings, principal.session_id) if principal.session_id else "",
             "warnings": []}
     if principal.has(Permission.WORKER_PAYMENTS_VIEW):
@@ -181,7 +210,10 @@ async def payments_page(
         if chosen not in data["officer_views"]:
             raise HTTPException(status.HTTP_403_FORBIDDEN, detail="permission denied")
         data.update(kind="officer", view=chosen)
-        data["officer"] = await run_in_threadpool(_officer_view, settings, principal, chosen, _period(period))
+        if chosen == "stuck":
+            data["officer"] = await run_in_threadpool(_stuck_view, settings, principal)
+        else:
+            data["officer"] = await run_in_threadpool(_officer_view, settings, principal, chosen, _period(period))
     else:
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="permission denied")
     return render(request, data, "payment_tracking.html")
