@@ -3058,6 +3058,29 @@
         ]
       }
     },
+    "/api/v1/tracking/stuck": {
+      "get": {
+        "operationId": "tracking_stuck_api_v1_tracking_stuck_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Tracking Stuck Api V1 Tracking Stuck Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Tracking Stuck",
+        "tags": [
+          "payment-transparency"
+        ]
+      }
+    },
     "/api/v1/worker/dashboard": {
       "get": {
         "operationId": "worker_dashboard_api_v1_worker_dashboard_get",
@@ -3349,7 +3372,8 @@
                     "bcpm",
                     "moic",
                     "bam",
-                    "region"
+                    "region",
+                    "stuck"
                   ],
                   "type": "string"
                 },
