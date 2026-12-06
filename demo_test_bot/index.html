@@ -28,6 +28,7 @@
     button{align-items:center;border:0;border-radius:50%;display:inline-flex;font-size:1.45rem;height:52px;justify-content:center;margin:8px 6px 0 0;padding:0;width:52px;cursor:pointer}
     #send{background:#128c7e;color:white}.voice{background:#188038;color:white}.stop{background:#d93025;color:white}
     #uploadBtn{background:#667781;color:white}
+    #photoBtn{background:#667781;color:white}
     #speakToggle{background:#667781;color:white}
     #speakToggle.on{background:#1a73e8}
     button:disabled{opacity:.5;cursor:not-allowed}
@@ -78,6 +79,8 @@
     <button id="stop" class="stop" type="button" aria-label="Stop and send voice note" title="रोकें और भेजें" disabled>■</button>
     <button id="uploadBtn" type="button" aria-label="Upload audio file" title="Audio file भेजें">📎</button>
     <button id="speakToggle" type="button" aria-label="Speak text replies" title="Text के जवाब भी बोलकर सुनाएँ">🔈</button>
+    <button id="photoBtn" type="button" aria-label="Send photo of the form" title="फ़ॉर्म की फ़ोटो या PDF भेजें">📷</button>
+    <input id="photoFile" type="file" accept="image/*,application/pdf,.pdf" hidden>
     <input id="audioFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm" hidden>
   </div>
   </div>
@@ -92,6 +95,8 @@ const recordBtn = document.querySelector("#record");
 const stopBtn = document.querySelector("#stop");
 const uploadBtn = document.querySelector("#uploadBtn");
 const audioFile = document.querySelector("#audioFile");
+const photoBtn = document.querySelector("#photoBtn");
+const photoFile = document.querySelector("#photoFile");
 const speakToggle = document.querySelector("#speakToggle");
 
 const MAX_RECORD_SECONDS = 25;   // Sarvam's REST speech-to-text accepts clips under 30 seconds
@@ -275,6 +280,7 @@ function setBusy(value) {
   busy = value;
   sendBtn.disabled = value;
   uploadBtn.disabled = value;
+  photoBtn.disabled = value;
   recordBtn.disabled = value || !!recorder;
 }
 
@@ -407,6 +413,50 @@ audioFile.onchange = async () => {
   await sendVoiceBlob(file);
   audioFile.value = "";
 };
+
+// A photo of the incentive form. The server runs the same pipeline as a WhatsApp image.
+async function sendPhoto(file) {
+  unlockAudio();
+  addMessage("user", `📷 ${file.name || "फ़ॉर्म की फ़ोटो"}`);
+  setBusy(true);
+  setStatus("फ़ोटो पढ़ी जा रही है...");
+  try {
+    const data = await api("/api/photo", {
+      method: "POST",
+      headers: {"content-type": file.type || "application/octet-stream"},
+      body: file
+    }, 150000);
+    if (data.received) addMessage("bot", data.received);
+    showReply(data);
+    setStatus("तैयार");
+  } catch (error) {
+    addMessage("bot error", error.message);
+    setStatus("तैयार");
+  } finally {
+    setBusy(false);
+  }
+}
+
+photoBtn.onclick = () => { unlockAudio(); photoFile.click(); };
+photoFile.onchange = async () => {
+  const file = photoFile.files[0];
+  if (!file) return;
+  await sendPhoto(file);
+  photoFile.value = "";
+};
+
+// Claim notices (ANM, BCPM, MOIC, approved, returned, rejected) show up in the chat by themselves.
+async function pollNotices() {
+  if (!accessToken || busy) return;
+  try {
+    const data = await api(`/api/notices?speak=${speakText ? "true" : "false"}`, {}, 60000);
+    for (const item of data.notices || []) {
+      const audio = item.audio_base64 ? {base64: item.audio_base64, mime: item.audio_mime} : null;
+      addMessage("bot", "🔔 " + item.reply, audio);
+    }
+  } catch (error) { /* quiet: the next poll tries again */ }
+}
+setInterval(pollNotices, 8000);
 
 async function checkHealth(attempt = 0) {
   try {

@@ -22,7 +22,7 @@ from .complaints import ComplaintStore
 from .dates import format_date
 from .extraction import ExtractedClaim, extract_claim
 from .factset import FactSet, factset_from_result
-from .intent import classify_intent, intent_reply
+from .intent import classify_claim_intent, classify_intent, intent_reply
 from .privacy import minimize_whatsapp_message
 from .session import QueryMemory, sender_hash
 from .reconciliation import reconcile_saved_text
@@ -42,6 +42,8 @@ _empty_salt_warning_logged = False
 
 
 class MediaClient(Protocol):
+    """Downloads any WhatsApp media by id: a voice note, a photo or a document (PDF)."""
+
     async def download(self, media_id: str) -> bytes:
         ...
 
@@ -59,9 +61,9 @@ class WhatsAppMediaClient:
                 headers=headers,
             )
             media.raise_for_status()
-            audio = await client.get(media.json()["url"], headers=headers)
-            audio.raise_for_status()
-            return audio.content
+            content = await client.get(media.json()["url"], headers=headers)
+            content.raise_for_status()
+            return content.content
 
 
 def whatsapp_is_configured(settings: Settings) -> bool:
@@ -477,6 +479,108 @@ def reply_for_text(
     )[0]
 
 
+# --- photo claims (only when ASHA_PHOTO_CLAIMS_ENABLED) ----------------------------------------
+_DOCUMENT_TYPES = ("image/", "application/pdf")
+
+
+def photo_service(settings: Settings):
+    """The one pipeline for photo claims. The demo bot calls the same function."""
+    from .claims_intake.service import PhotoClaimService
+    return PhotoClaimService(settings)
+
+
+def bound_asha_id(settings: Settings, sender: str) -> str | None:
+    """The ASHA ID the registry bound to this phone, or None."""
+    if not sender or not settings.session_salt:
+        return None
+    return AshaRegistry(settings.database_path, settings.session_salt).resolve_sender(sender)
+
+
+def photo_text_reply(
+    text: str, settings: Settings, *, channel: str, message_id: str, asha_id: str | None
+) -> str | None:
+    """A reply about a photo claim, or None when this text is not about one (the normal text
+    flow then answers). Handles the ASHA's yes or no to a form that was read, and her questions
+    "where is my claim", "why was it rejected", "what is missing". Off unless the flag is on."""
+    if not settings.photo_claims_enabled or not asha_id:
+        return None
+    from .claims_intake import chat
+    from .claims_intake.store import awaiting_submission
+    from .db.engine import session_scope
+    from .government_integration.dashboards.worker_access import worker_for_registered_asha_id
+    try:
+        service = photo_service(settings)
+        with session_scope(settings) as db:
+            worker = worker_for_registered_asha_id(db, asha_id)
+            if worker is None:
+                return None
+            value = confirmation_value(text)
+            if value is not None and awaiting_submission(
+                    db, worker.id, service._now(), settings.photo_confirm_window_hours) is not None:
+                db.commit()
+                return service.answer(db, channel=channel, message_id=message_id,
+                                      bound_asha_id=asha_id, yes=value).reply
+            intent = classify_claim_intent(text)
+            if intent is None:
+                return None
+            return chat.claim_question_reply(settings, db, worker, intent)
+    except Exception as error:
+        logger.warning("photo claim reply failed: %s", type(error).__name__)
+        return None
+
+
+async def _handle_photo_message(message: dict[str, Any], settings: Settings, media_client: MediaClient,
+                                receipt_id: str) -> bool | None:
+    """An image or a document (PDF) from an ASHA. Off: one polite sentence, nothing recorded."""
+    from .claims_intake import messages as photo_messages
+    kind = message.get("type")
+    to = message.get("from", "")
+    if not settings.photo_claims_enabled:
+        await send_reply(settings, to, photo_messages.DISABLED, FactSet(), receipt_id)
+        return None
+    body = message.get(kind) or {}
+    media_id = body.get("id")
+    mime = str(body.get("mime_type") or "").lower()
+    if not media_id or (kind == "document" and mime and not mime.startswith(_DOCUMENT_TYPES)):
+        await send_reply(settings, to, photo_messages.UNSUPPORTED, FactSet(), receipt_id)
+        return None
+    await send_reply(settings, to, photo_messages.RECEIVED, FactSet(), receipt_id)
+    try:
+        content = await media_client.download(media_id)
+    except Exception as error:
+        logger.warning("photo download failed: %s", type(error).__name__)
+        await send_reply(settings, to, photo_messages.READ_FAILED, FactSet(), receipt_id)
+        return False
+    from .db.engine import session_scope
+
+    def run() -> Any:
+        with session_scope(settings) as db:
+            return photo_service(settings).submit_photo(
+                db, channel="whatsapp", message_id=message["id"],
+                bound_asha_id=bound_asha_id(settings, to), content=content)
+
+    try:
+        outcome = await asyncio.to_thread(run)
+        reply = outcome.reply
+    except Exception as error:
+        logger.warning("photo claim failed: %s", type(error).__name__)
+        reply = photo_messages.READ_FAILED
+    await send_reply(settings, to, reply, FactSet(), receipt_id)
+    await _deliver_queued_notices(settings, to)
+    return None
+
+
+def _queue_claim_notices(settings: Settings, asha_id: str) -> None:
+    """Queue a notice for each officer step on this ASHA's photo claims (once each)."""
+    from .claims_intake.chat import sync_stage_notices
+    from .db.engine import session_scope
+    from .government_integration.dashboards.worker_access import worker_for_registered_asha_id
+    with session_scope(settings) as db:
+        worker = worker_for_registered_asha_id(db, asha_id)
+        if worker is not None:
+            sync_stage_notices(settings, db, worker)
+
+
 async def _deliver_queued_notices(settings: Settings, to: str) -> None:
     """Queued delay alerts and officer notices for this ASHA go out right after her own message.
 
@@ -488,6 +592,8 @@ async def _deliver_queued_notices(settings: Settings, to: str) -> None:
         return
     try:
         asha_id = AshaRegistry(settings.database_path, settings.session_salt).resolve_sender(to)
+        if asha_id and settings.photo_claims_enabled:
+            _queue_claim_notices(settings, asha_id)
         if asha_id and NoticeStore(settings.database_path).pending(asha_id):
             await send_pending(settings, {asha_id: to})
     except Exception as error:
@@ -510,7 +616,13 @@ async def _process_message(
         to = message.get("from", "")
         failed = False
         try:
-            reply, facts = reply_context_for_text(text, receipt_id, settings, to)
+            photo_reply = photo_text_reply(
+                text, settings, channel="whatsapp", message_id=message_id,
+                asha_id=bound_asha_id(settings, to) if settings.photo_claims_enabled else None)
+            if photo_reply is not None:
+                reply, facts = photo_reply, FactSet()
+            else:
+                reply, facts = reply_context_for_text(text, receipt_id, settings, to)
         except Exception as error:
             logger.warning("WhatsApp reconciliation failed: %s", type(error).__name__)
             reply = FORMAT_HINT
@@ -529,9 +641,15 @@ async def _process_message(
             text, _score = await voice_text(asr, audio)
             if not text.strip():
                 raise ValueError("empty transcript")
-            voice_reply, facts = reply_context_for_text(
-                text, receipt_id, settings, to
-            )
+            photo_reply = photo_text_reply(
+                text, settings, channel="whatsapp", message_id=message_id,
+                asha_id=bound_asha_id(settings, to) if settings.photo_claims_enabled else None)
+            if photo_reply is not None:
+                voice_reply, facts = photo_reply, FactSet()
+            else:
+                voice_reply, facts = reply_context_for_text(
+                    text, receipt_id, settings, to
+                )
             reply = f'मैंने सुना: "{text.strip()}"\n' + voice_reply
         except Exception as error:
             logger.warning("voice failed: %s", type(error).__name__)
@@ -539,9 +657,13 @@ async def _process_message(
             facts = FactSet()
             failed = True
         await send_reply(settings, to, reply, facts, receipt_id)
+        if settings.photo_claims_enabled:
+            await _deliver_queued_notices(settings, to)
         if failed:
             return False
         return
+    if message.get("type") in ("image", "document"):
+        return await _handle_photo_message(message, settings, media_client, receipt_id)
 
 
 async def process_message(

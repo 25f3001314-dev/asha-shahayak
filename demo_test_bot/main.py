@@ -19,7 +19,9 @@ from asha_shahayak.auth.dependencies import authenticate_request, require_permis
 from asha_shahayak.auth.permissions import Permission
 from asha_shahayak.auth.principal import Principal
 from asha_shahayak.auth.routes import router as auth_router
+from asha_shahayak.claims_intake import messages as photo_messages
 from asha_shahayak.config import Settings, get_settings
+from asha_shahayak.db.engine import session_scope
 from asha_shahayak.audio import to_wav_16k
 from asha_shahayak.factset import FactSet
 from asha_shahayak.middleware import RequestContextMiddleware
@@ -28,6 +30,7 @@ from asha_shahayak.registry import AshaRegistry
 from asha_shahayak.status import StatusStore
 from asha_shahayak.storage import IntakeStore
 from asha_shahayak.tts import synthesize_hindi
+from asha_shahayak import whatsapp
 from asha_shahayak.whatsapp import (
     ASHA_ID_PATTERN,
     reply_context_for_text,
@@ -333,7 +336,13 @@ def bot_response(
         selected = get_selected_asha_id(session_id)
 
     if requested_id is None:
-        if selected and is_payment_query(text):
+        photo_reply = None
+        if selected and settings.photo_claims_enabled:
+            photo_reply = whatsapp.photo_text_reply(
+                text, settings, channel="demo-bot", message_id=f"demo-{uuid4().hex}", asha_id=selected)
+        if photo_reply is not None:
+            reply, facts = photo_reply, FactSet()
+        elif selected and is_payment_query(text):
             reply, facts = payment_status_reply(selected)
         else:
             reply, facts = safe_reply_context(text, receipt_id, selected, sender)
@@ -615,6 +624,93 @@ async def voice_message(request: Request, principal: Principal = _chat_user) -> 
     result.update({"kind": "voice", "language": language})
     await attach_audio(result)
     return result
+
+
+PHOTO_TYPES = ("image/", "application/pdf")
+
+
+def _photo_asha_id(principal: Principal, request: Request) -> str | None:
+    """Whose form this is: the signed-in ASHA's own ID, or for an officer account the ID chosen
+    in the chat. Never read from the upload."""
+    return _locked_asha_id(principal) or get_selected_asha_id(
+        _scoped_session(principal, session_id_from(request)))
+
+
+@router.post("/api/photo", dependencies=_demo_only)
+async def photo_message(
+    request: Request, speak: bool = True, principal: Principal = _chat_user
+) -> dict[str, Any]:
+    """A photo or PDF of the incentive form, as the raw request body. Runs the same pipeline as
+    a WhatsApp image: `PhotoClaimService.submit_photo`. Same sign-in, same demo switch, and a size
+    and type limit like the other upload routes."""
+    asha_id = _photo_asha_id(principal, request)
+    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    declared = request.headers.get("content-length", "")
+    limit = settings.photo_max_bytes
+    if declared.isdigit() and int(declared) > limit:
+        raise HTTPException(status_code=413, detail=photo_messages.TOO_LARGE)
+    if content_type and not content_type.startswith(PHOTO_TYPES) and content_type != "application/octet-stream":
+        raise HTTPException(status_code=415, detail=photo_messages.UNSUPPORTED)
+    content = await request.body()
+    if not content:
+        raise HTTPException(status_code=400, detail="Photo is empty")
+    if len(content) > limit:
+        raise HTTPException(status_code=413, detail=photo_messages.TOO_LARGE)
+    receipt_id, _duplicate = save_demo_message({"type": "image", "content_type": content_type})
+    if not settings.photo_claims_enabled:
+        body = _plain_reply("[photo]", receipt_id, asha_id, photo_messages.DISABLED)
+        body.update(kind="photo", status="disabled", received=None)
+        return body
+    if not asha_id:
+        body = _plain_reply("[photo]", receipt_id, None, "पहले अपनी ASHA ID चुनें, फिर फ़ोटो भेजें।")
+        body.update(kind="photo", status="no_asha", received=None)
+        return body
+
+    def run() -> Any:
+        with session_scope(settings) as db:
+            return whatsapp.photo_service(settings).submit_photo(
+                db, channel="demo-bot", message_id=f"demo-{uuid4().hex}", bound_asha_id=asha_id, content=content)
+
+    try:
+        outcome = await asyncio.to_thread(run)
+    except Exception:
+        logger.exception("photo claim crashed")
+        body = _plain_reply("[photo]", receipt_id, asha_id, photo_messages.READ_FAILED)
+        body.update(kind="photo", status="failed", received=photo_messages.RECEIVED)
+        return body
+    body = _plain_reply("[photo]", receipt_id, asha_id, outcome.reply)
+    body.update(kind="photo", status=outcome.status, verdict=outcome.verdict, received=photo_messages.RECEIVED,
+                issues=[{"code": i.get("code"), "severity": i.get("severity")} for i in outcome.issues])
+    if speak:
+        await attach_audio(body)
+    return body
+
+
+@router.get("/api/notices", dependencies=_demo_only)
+async def notices(request: Request, speak: bool = False, principal: Principal = _chat_user) -> dict[str, Any]:
+    """Claim notices that are waiting for this ASHA (received, ANM, BCPM, MOIC, approved, returned,
+    rejected). The chat page asks for them, so a MOIC decision shows up in the chat. In the demo the
+    24-hour WhatsApp window is always open, so nothing waits for her next message."""
+    asha_id = _photo_asha_id(principal, request)
+    items: list[dict[str, Any]] = []
+    if asha_id and settings.photo_claims_enabled:
+        def take() -> list[str]:
+            from asha_shahayak.claims_intake.chat import take_stage_notices
+            from asha_shahayak.government_integration.dashboards.worker_access import worker_for_registered_asha_id
+            with session_scope(settings) as db:
+                worker = worker_for_registered_asha_id(db, asha_id)
+                return take_stage_notices(settings, db, worker) if worker is not None else []
+        try:
+            texts = await asyncio.to_thread(take)
+        except Exception:
+            logger.exception("notice lookup failed")
+            texts = []
+        for text in texts:
+            item: dict[str, Any] = {"reply": text, "kind": "notice"}
+            if speak:
+                await attach_audio(item)
+            items.append(item)
+    return {"ok": True, "notices": items}
 
 
 @app.get("/", response_class=FileResponse, dependencies=_demo_only)

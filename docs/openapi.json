@@ -1162,6 +1162,92 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/notices": {
+      "get": {
+        "description": "Claim notices that are waiting for this ASHA (received, ANM, BCPM, MOIC, approved, returned,\nrejected). The chat page asks for them, so a MOIC decision shows up in the chat. In the demo the\n24-hour WhatsApp window is always open, so nothing waits for her next message.",
+        "operationId": "notices_api_notices_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "speak",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Speak",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Notices Api Notices Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Notices"
+      }
+    },
+    "/api/photo": {
+      "post": {
+        "description": "A photo or PDF of the incentive form, as the raw request body. Runs the same pipeline as\na WhatsApp image: `PhotoClaimService.submit_photo`. Same sign-in, same demo switch, and a size\nand type limit like the other upload routes.",
+        "operationId": "photo_message_api_photo_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "speak",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Speak",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Photo Message Api Photo Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Photo Message"
+      }
+    },
     "/api/text": {
       "post": {
         "operationId": "text_message_api_text_post",
