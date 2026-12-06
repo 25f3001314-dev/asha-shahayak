@@ -610,6 +610,65 @@ def _voice_failure(receipt_id: str, error: VoiceError) -> dict[str, Any]:
     }
 
 
+MAX_PHOTO_BYTES = 8 * 1024 * 1024
+
+
+class _UploadedMedia:
+    """Stands in for the WhatsApp media download: the bytes already arrived in the request."""
+
+    def __init__(self, content: bytes, mime: str) -> None:
+        self._content, self._mime = content, mime
+
+    async def download_document(self, media_id: str) -> tuple[bytes, str]:
+        return self._content, self._mime
+
+
+def _sniff_photo(data: bytes) -> str | None:
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:5] == b"%PDF-":
+        return "application/pdf"
+    return None
+
+
+@router.post("/api/photo", include_in_schema=False, dependencies=_demo_only)
+async def photo_message(request: Request, principal: Principal = _chat_user) -> dict[str, Any]:
+    """The web chat's version of sending a form photo on WhatsApp: same OCR, same rules,
+    same confirm-with-हाँ step. The sender is this chat session, bound by sending an ASHA ID."""
+    from asha_shahayak.claims_intake.service import process_photo_document
+
+    content = await request.body()
+    if not content:
+        raise HTTPException(status_code=400, detail="फ़ोटो खाली है।")
+    if len(content) > MAX_PHOTO_BYTES:
+        raise HTTPException(status_code=413, detail="फ़ोटो बहुत बड़ी है (8 MB तक)।")
+    mime = _sniff_photo(content)
+    if mime is None:
+        raise HTTPException(status_code=415, detail="कृपया JPG, PNG या PDF भेजें।")
+    session_id = _scoped_session(principal, session_id_from(request))
+    receipt_id, _dup = save_demo_message({"type": "image", "content_type": mime})
+    replies: list[str] = []
+
+    async def collect(text: str) -> None:
+        replies.append(text)
+
+    try:
+        await process_photo_document(
+            {"from": f"demo-{session_id}", "type": "image", "id": f"web-{receipt_id}", "image": {"id": "upload"}},
+            settings,
+            _UploadedMedia(content, mime),
+            receipt_id,
+            reply=collect,
+        )
+    except Exception:
+        logger.exception("photo intake crashed")
+        replies.append("फ़ोटो पढ़ते समय दिक्कत आई। कृपया दोबारा कोशिश करें।")
+    # The first line is only "got it, reading"; the useful answer is the last one.
+    return {"ok": True, "kind": "photo", "receipt_id": receipt_id, "replies": replies or ["फ़ोटो मिल गई।"]}
+
+
 @router.post("/api/voice", dependencies=_demo_only)
 async def voice_message(request: Request, principal: Principal = _chat_user) -> dict[str, Any]:
     locked = _locked_asha_id(principal)

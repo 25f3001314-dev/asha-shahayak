@@ -57,35 +57,35 @@ async def process_photo_document(
     settings: Settings,
     media_client: Any,
     receipt_id: str,
+    reply: Any = None,
 ) -> bool:
+    """`reply` (async callable taking text) replaces the WhatsApp send, e.g. for the web chat."""
     sender = str(message.get("from", ""))
     media_type = str(message.get("type", ""))
     media = message.get(media_type, {})
     media_id = media.get("id") if isinstance(media, dict) else None
     if not sender or not media_id:
         return False
-    await _send_reply(settings, sender, "फ़ोटो मिल गई है, पढ़ रही हूँ।", receipt_id=receipt_id)
-    await _deliver_notices(settings, sender)
+
+    async def say(text: str) -> None:
+        if reply is not None:
+            await reply(text)
+        else:
+            await _send_reply(settings, sender, text, receipt_id=receipt_id)
+
+    await say("फ़ोटो मिल गई है, पढ़ रही हूँ।")
+    if reply is None:
+        await _deliver_notices(settings, sender)
 
     worker = _worker_for_sender(settings, sender)
     if worker is None:
-        await _send_reply(
-            settings,
-            sender,
-            "यह नंबर ASHA खाते से सत्यापित नहीं है। अपने ANM से पंजीकरण जाँचें।",
-            receipt_id=receipt_id,
-        )
+        await say("यह नंबर ASHA खाते से सत्यापित नहीं है। अपने ANM से पंजीकरण जाँचें।")
         return False
     try:
         content, mime_type = await media_client.download_document(str(media_id))
     except (ValueError, OSError, httpx.HTTPError) as error:
         logger.info("WhatsApp document rejected: %s", type(error).__name__)
-        await _send_reply(
-            settings,
-            sender,
-            "फ़ाइल पढ़ने योग्य नहीं है। कृपया PDF, JPG या PNG की साफ़ फ़ोटो भेजें।",
-            receipt_id=receipt_id,
-        )
+        await say("फ़ाइल पढ़ने योग्य नहीं है। कृपया PDF, JPG या PNG की साफ़ फ़ोटो भेजें।")
         return False
 
     store = PhotoIntakeStore(settings)
@@ -113,25 +113,14 @@ async def process_photo_document(
                     intake_id = intake.id
     except PhotoIntakeError as error:
         logger.warning("photo intake persistence refused: %s", str(error))
-        await _send_reply(
-            settings,
-            sender,
-            "सुरक्षित भंडारण उपलब्ध नहीं है। फ़ोटो दर्ज नहीं हुई; बाद में फिर कोशिश करें।",
-            receipt_id=receipt_id,
-        )
+        await say("सुरक्षित भंडारण उपलब्ध नहीं है। फ़ोटो दर्ज नहीं हुई; बाद में फिर कोशिश करें।")
         return False
     if worker_missing:
-        await _send_reply(
-            settings, sender, "ASHA रिकॉर्ड नहीं मिला। अपने ANM से संपर्क करें。",
-            receipt_id=receipt_id,
-        )
+        await say("ASHA रिकॉर्ड नहीं मिला। अपने ANM से संपर्क करें。")
         return False
     if duplicate_status is not None:
         if duplicate_status == "confirmation_pending":
-            await _send_reply(
-                settings, sender, "पढ़ी गई जानकारी सही है? केवल हाँ या नहीं लिखें।",
-                receipt_id=receipt_id,
-            )
+            await say("पढ़ी गई जानकारी सही है? केवल हाँ या नहीं लिखें।")
         return duplicate_status in {"confirmation_pending", "claim_created"}
 
     try:
@@ -142,12 +131,7 @@ async def process_photo_document(
             intake = db.get(PhotoIntake, intake_id)
             if intake:
                 intake.status = "failed"
-        await _send_reply(
-            settings,
-            sender,
-            "फ़ोटो पढ़ी नहीं जा सकी। कृपया साफ़ फ़ोटो दोबारा भेजें।",
-            receipt_id=receipt_id,
-        )
+        await say("फ़ोटो पढ़ी नहीं जा सकी। कृपया साफ़ फ़ोटो दोबारा भेजें।")
         return False
 
     with session_scope(settings) as db:
@@ -209,7 +193,7 @@ async def process_photo_document(
             db, intake, extraction, status=status, validation=data
         )
     if message_text:
-        await _send_reply(settings, sender, message_text, receipt_id=receipt_id)
+        await say(message_text)
     return True
 
 

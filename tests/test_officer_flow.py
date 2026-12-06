@@ -147,3 +147,16 @@ async def test_register_an_asha_and_no_sample_data_ships(client, make_user, sett
 async def test_login_page_offers_both_roles(client):
     page = (await client.get("/dashboard/login")).text
     assert "Login as MOIC" in page and "Login as Payment officer" in page
+
+
+async def test_chat_photo_endpoint_validates_and_replies(client, settings, monkeypatch):
+    settings.demo_enabled = True
+    settings.demo_open_chat = True
+    assert (await client.post("/api/photo", content=b"")).status_code == 400
+    assert (await client.post("/api/photo", content=b"not an image at all")).status_code == 415
+    # A real-looking JPEG from an unregistered chat session is told to register first.
+    r = await client.post("/api/photo", content=b"\xff\xd8\xff" + b"0" * 64, headers={"x-session-id": "t1"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["kind"] == "photo" and body["replies"]
+    assert any("सत्यापित नहीं" in t or "register" in t for t in body["replies"])

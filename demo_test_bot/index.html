@@ -27,7 +27,8 @@
     textarea{width:100%;box-sizing:border-box;padding:10px;border:1px solid #bbc3d0;border-radius:8px;font:inherit}
     button{align-items:center;border:0;border-radius:50%;display:inline-flex;font-size:1.45rem;height:52px;justify-content:center;margin:8px 6px 0 0;padding:0;width:52px;cursor:pointer}
     #send{background:#128c7e;color:white}.voice{background:#188038;color:white}.stop{background:#d93025;color:white}
-    #uploadBtn{background:#667781;color:white}
+    #uploadBtn,#photoBtn{background:#667781;color:white}
+    .msg img{display:block;max-width:220px;max-height:260px;border-radius:6px;margin-bottom:4px}
     #speakToggle{background:#667781;color:white}
     #speakToggle.on{background:#1a73e8}
     button:disabled{opacity:.5;cursor:not-allowed}
@@ -76,8 +77,10 @@
   <div>
     <button id="record" class="voice" type="button" aria-label="Start voice note" title="बोलना शुरू करें">🎙</button>
     <button id="stop" class="stop" type="button" aria-label="Stop and send voice note" title="रोकें और भेजें" disabled>■</button>
+    <button id="photoBtn" type="button" aria-label="Send form photo" title="फ़ॉर्म की फ़ोटो भेजें">📷</button>
     <button id="uploadBtn" type="button" aria-label="Upload audio file" title="Audio file भेजें">📎</button>
     <button id="speakToggle" type="button" aria-label="Speak text replies" title="Text के जवाब भी बोलकर सुनाएँ">🔈</button>
+    <input id="photoFile" type="file" accept="image/*,application/pdf" hidden>
     <input id="audioFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm" hidden>
   </div>
   </div>
@@ -91,6 +94,8 @@ const sendBtn = document.querySelector("#send");
 const recordBtn = document.querySelector("#record");
 const stopBtn = document.querySelector("#stop");
 const uploadBtn = document.querySelector("#uploadBtn");
+const photoBtn = document.querySelector("#photoBtn");
+const photoFile = document.querySelector("#photoFile");
 const audioFile = document.querySelector("#audioFile");
 const speakToggle = document.querySelector("#speakToggle");
 
@@ -276,6 +281,7 @@ function setBusy(value) {
   busy = value;
   sendBtn.disabled = value;
   uploadBtn.disabled = value;
+  photoBtn.disabled = value;
   recordBtn.disabled = value || !!recorder;
 }
 
@@ -398,6 +404,33 @@ recordBtn.onclick = async () => {
 
 stopBtn.onclick = () => {
   if (recorder && recorder.state === "recording") recorder.stop();
+};
+
+photoBtn.onclick = () => photoFile.click();
+photoFile.onchange = async () => {
+  const file = photoFile.files[0];
+  photoFile.value = "";
+  if (!file || busy) return;
+  const bubble = addMessage("user", file.type === "application/pdf" ? "📄 " + file.name : "");
+  if (file.type.startsWith("image/")) {
+    const img = document.createElement("img");
+    img.src = URL.createObjectURL(file);
+    bubble.prepend(img);
+  }
+  setBusy(true);
+  setStatus("फ़ोटो पढ़ी जा रही है...");
+  try {
+    const data = await api("/api/photo", {method: "POST", headers: {"content-type": file.type}, body: file}, 110000);
+    // Skip the "reading..." acknowledgement; show what the form check concluded.
+    const answers = data.replies.length > 1 ? data.replies.slice(1) : data.replies;
+    answers.forEach((r) => addMessage("bot", r + `\nReceipt: ${data.receipt_id}`));
+    setStatus("तैयार");
+  } catch (error) {
+    addMessage("bot error", error.message);
+    setStatus("तैयार");
+  } finally {
+    setBusy(false);
+  }
 };
 
 uploadBtn.onclick = () => { unlockAudio(); audioFile.click(); };
