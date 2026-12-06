@@ -26,6 +26,7 @@ LOGIN_USERNAME = "demo-moic"
 DEMO_USERS = (
     ("demo-moic", "moic", {}, "Demo MOIC"),
     ("demo-bcpm", "bcpm", {}, "Demo BCPM"),
+    ("demo-bam", "bam", {}, "Demo Payment Officer (BAM)"),
     ("demo-asha1", "asha", {"asha_id": "DEMO-ASHA-001"}, "Demo ASHA 1"),
 )
 # Test numbers for the five demo ASHAs (stored only as salted hashes).

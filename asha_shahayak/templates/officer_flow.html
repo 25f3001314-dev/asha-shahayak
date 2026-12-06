@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if mode == "moic" %}MOIC approvals{% else %}Payment officer{% endif %}</title>
+  <style>
+    :root { --ink:#172033; --muted:#667085; --line:#dfe5ee; --primary:#1769aa; --green:#176b3a; --red:#9b1c1c; --amber:#7a4b00; }
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--ink); background:#f4f7fb; font:15px/1.5 system-ui,-apple-system,"Segoe UI","Noto Sans Devanagari",sans-serif; }
+    .topbar { background:#eaf2fb; border-bottom:1px solid var(--line); }
+    .topbar-inner,.shell { width:min(1180px,calc(100% - 32px)); margin:auto; }
+    .topbar-inner { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 0; }
+    .who { display:flex; align-items:center; gap:12px; color:var(--muted); font-size:.9rem; }
+    .who form { margin:0; }
+    .shell { padding:28px 0 48px; }
+    h1 { margin:0; font-size:clamp(1.5rem,3vw,2rem); } h2 { margin:0 0 6px; font-size:1.15rem; }
+    .muted { color:var(--muted); }
+    .card { background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:0 2px 8px rgb(23 32 51 / 5%); padding:20px; margin-bottom:20px; }
+    .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin:18px 0 20px; }
+    .tile { background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+    .tile b { display:block; font-size:1.6rem; line-height:1.1; }
+    .toast { border-radius:8px; padding:12px 16px; margin:0 0 18px; background:#e9f8ef; border:1px solid #bce8ca; color:var(--green); }
+    .toast.error { background:#fdecec; border-color:#f4b4b4; color:var(--red); }
+    .item { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-top:12px; background:#fafbfd; }
+    form.inline { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; align-items:center; }
+    input[type=text],input[type=number] { border:1px solid #c9d2df; border-radius:7px; min-height:38px; padding:6px 10px; font:inherit; background:#fff; }
+    input.narrow { width:110px; } input.wide { flex:1 1 180px; }
+    button { border:0; border-radius:7px; background:var(--primary); color:#fff; cursor:pointer; font:inherit; font-weight:600; min-height:38px; padding:6px 16px; }
+    button.approve { background:#1a7f45; }
+    button.reject { background:#fff; color:var(--red); border:1px solid #e3a1a1; }
+    button.signout { background:#fff; color:var(--ink); border:1px solid #c9d2df; min-height:34px; }
+    .badge { display:inline-block; border-radius:999px; font-size:.78rem; font-weight:600; padding:2px 10px; white-space:nowrap; }
+    .grey { background:#eef0f4; color:#475467; } .amber { background:#fff6e0; color:var(--amber); }
+    .blue { background:#e3f0fb; color:#0f4f82; } .green { background:#e9f8ef; color:var(--green); } .red { background:#fdecec; color:var(--red); }
+    table { border-collapse:collapse; width:100%; } th,td { border-bottom:1px solid var(--line); padding:9px 10px; text-align:left; vertical-align:top; }
+    th { background:#f8fafc; color:#475467; font-size:.82rem; white-space:nowrap; } tr:last-child td { border-bottom:0; }
+    .table-wrap { overflow-x:auto; } .head { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+    .trail { margin:4px 0 0; padding-left:18px; color:var(--muted); font-size:.85rem; }
+    a { color:var(--primary); }
+  </style>
+</head>
+<body>
+{% macro line(r) %}<strong>{{ r.asha_id }}</strong> · {{ r.head|replace("_"," ") }} · {{ r.month|title }}
+  <span class="badge {{ stage_class[r.stage] }}">{{ stage_text[r.stage] }}</span><br>
+  <span class="muted">Claimed ₹{{ r.claimed_amount if r.claimed_amount is not none else "-" }} · Approved ₹{{ r.approved_amount if r.approved_amount is not none else "-" }}</span>{% endmacro %}
+<div class="topbar"><div class="topbar-inner">
+  <div><strong>ASHA सहायक</strong><br><span class="muted">{% if mode == "moic" %}MOIC · <a href="/dashboard">CSV upload and complaints</a>{% else %}Payment officer (BAM){% endif %}</span></div>
+  <div class="who"><span>Signed in as <strong>{{ signed_in_as }}</strong></span>
+    {% if can_sign_out %}<form method="post" action="/dashboard/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="signout" type="submit">Sign out</button></form>{% endif %}</div>
+</div></div>
+<main class="shell">
+  {% if mode == "moic" %}
+  <h1>चिकित्सा अधिकारी प्रभारी (MOIC) पोर्टल</h1>
+  <p class="muted">Approve or reject ASHA payment claims. Approved claims go to the payment officer.</p>
+  {% else %}
+  <h1>भुगतान अधिकारी पोर्टल</h1>
+  <p class="muted">Record the funding you sent for claims the MOIC approved. The ASHA then sees it as paid in WhatsApp. This app does not move money itself.</p>
+  {% endif %}
+  {% if message %}<p class="toast{% if message_is_error %} error{% endif %}" role="status">{{ message }}</p>{% endif %}
+  <div class="tiles">
+    <div class="tile"><b>{{ counts.moic_pending }}</b><span class="muted">Waiting for MOIC</span></div>
+    <div class="tile"><b>{{ counts.bam_pending }}</b><span class="muted">Approved, funding awaited</span></div>
+    <div class="tile"><b>{{ counts.paid }}</b><span class="muted">Funding sent</span></div>
+    <div class="tile"><b>{{ counts.rejected }}</b><span class="muted">Rejected</span></div>
+  </div>
+
+  {% if mode == "moic" %}
+    {% if moic_queue %}<section class="card"><h2>Claims waiting for your decision</h2>
+      {% for r in moic_queue %}<div class="item">{{ line(r) }}
+        <form class="inline" method="post" action="/dashboard/approvals/{{ r.id }}/approve"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label>Approve amount ₹ <input class="narrow" type="number" min="0" name="approved_amount" value="{{ r.claimed_amount if r.claimed_amount is not none else 0 }}"></label>
+          <button class="approve" type="submit">Approve</button></form>
+        <form class="inline" method="post" action="/dashboard/approvals/{{ r.id }}/reject"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input class="wide" type="text" name="reason" placeholder="Reason for rejection (the ASHA will be told)" required>
+          <button class="reject" type="submit">Reject</button></form></div>{% endfor %}</section>{% endif %}
+    {% if not rows and can_load_samples %}<section class="card"><h2>Start with sample data</h2>
+      <p class="muted">Load 3 sample ASHAs (ASHA-101, ASHA-102, ASHA-103), each with her own separate record.</p>
+      <form method="post" action="/dashboard/samples"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Load 3 sample ASHAs</button></form></section>{% endif %}
+    {% if payment_queue %}<section class="card"><h2>Approved by you, waiting for funding</h2>{% for r in payment_queue %}<div class="item">{{ line(r) }}</div>{% endfor %}</section>{% endif %}
+  {% else %}
+    {% if payment_queue %}<section class="card"><h2>Approved claims waiting for funding</h2>
+      {% for r in payment_queue %}<div class="item">{{ line(r) }}
+        <form class="inline" method="post" action="/dashboard/funding/{{ r.id }}/pay"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input class="wide" type="text" name="reference" placeholder="Payment reference / bank transaction ID" required>
+          <button class="approve" type="submit">Record ₹{{ r.approved_amount }} as sent</button></form></div>{% endfor %}</section>{% endif %}
+    {% if moic_queue %}<section class="card"><h2>Still with the MOIC (coming to you next)</h2>{% for r in moic_queue %}<div class="item">{{ line(r) }}</div>{% endfor %}</section>{% endif %}
+  {% endif %}
+
+  {% if log %}<section class="card"><h2>Activity log (visible to MOIC and payment officer)</h2>
+    <p class="muted">Every approval, rejection and funding record, with who did it and when.</p>
+    <div class="table-wrap"><table><thead><tr><th>When</th><th>By</th><th>ASHA</th><th>What happened</th></tr></thead><tbody>
+      {% for e in log %}<tr><td>{{ e.at }}</td><td>{{ "MOIC" if e.role == "moic" else "Payment officer" }} · {{ e.actor }}</td><td>{{ e.asha_id }}</td><td>{{ e.detail }}</td></tr>{% endfor %}
+    </tbody></table></div></section>{% endif %}
+
+  {% if ashas %}<h2 style="margin:24px 0 10px">Record of each ASHA</h2>{% endif %}
+  {% for a in ashas %}<section class="card">
+    <div class="head"><h2>{{ a.asha_id }}</h2><span class="muted">Paid ₹{{ a.paid }} · Awaiting funding ₹{{ a.awaiting_payment }} · Awaiting MOIC ₹{{ a.awaiting_moic }}{% if a.rejected %} · Rejected ₹{{ a.rejected }}{% endif %}</span></div>
+    {% if not a.registered %}<p class="muted">Not in the registry, so the WhatsApp bot cannot find her.</p>{% endif %}
+    {% if a.rows %}<div class="table-wrap"><table><thead><tr><th>Month</th><th>Work</th><th>Claimed</th><th>Approved</th><th>Status</th><th>Date</th><th>Note</th></tr></thead><tbody>
+      {% for r in a.rows %}<tr><td>{{ r.month|title }}</td><td>{{ r.head|replace("_"," ") }}</td><td>₹{{ r.claimed_amount if r.claimed_amount is not none else "-" }}</td><td>{{ "₹%s"|format(r.approved_amount) if r.approved_amount is not none else "-" }}</td>
+        <td><span class="badge {{ stage_class[r.stage] }}">{{ stage_text[r.stage] }}</span></td><td>{{ r.stage_date or "-" }}</td><td>{{ r.remark or "" }}</td></tr>
+        {% if trail.get(r.id) %}<tr><td colspan="7" style="padding-top:0"><ul class="trail">{% for t in trail[r.id] %}<li>{{ t.at }} · {{ "MOIC" if t.role == "moic" else "Payment officer" }} {{ t.actor }}: {{ t.detail }}</li>{% endfor %}</ul></td></tr>{% endif %}
+      {% endfor %}</tbody></table></div>{% endif %}
+  </section>{% endfor %}
+</main>
+</body></html>

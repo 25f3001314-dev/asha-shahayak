@@ -67,6 +67,7 @@
     <h1>MOIC Portal</h1>
     <p class="subtitle">चिकित्सा अधिकारी प्रभारी (MOIC) पोर्टल</p>
     <div class="bar">
+      <a href="/dashboard/approvals">Approve / reject claims</a>
       <span>{{ signed_in_as }}</span>
       <span class="refreshed">updated <span id="refreshed-at">--:--</span></span>
       {% if can_sign_out %}
@@ -98,7 +99,7 @@
       </li>
       {% endfor %}
     </ul>
-    {% else %}<p class="empty">No entries yet.</p>{% endif %}
+    {% else %}{% endif %}
   </section>
 
   <div class="grid">
@@ -108,7 +109,7 @@
       <div class="table-wrap"><table><thead><tr><th>Receipt ID</th><th>Previous hash</th><th>Hash</th></tr></thead><tbody>
         {% for entry in entries %}<tr><td>{{ entry[1] }}</td><td>{{ entry[2] }}</td><td>{{ entry[3] }}</td></tr>{% endfor %}
       </tbody></table></div>
-      {% else %}<p class="empty">No entries yet.</p>{% endif %}
+      {% else %}{% endif %}
     </section>
     <section class="card">
       <h2>Gap traces</h2>
@@ -116,7 +117,7 @@
       <div class="table-wrap"><table><thead><tr><th>Receipt ID</th><th>Stage</th><th>Rupee mismatch</th><th>Trace</th></tr></thead><tbody>
         {% for gap in gaps %}<tr><td>{{ gap[0] }}</td><td>{{ gap[1] }}</td><td>{{ gap[2] }}</td><td>{{ gap[3] }}</td></tr>{% endfor %}
       </tbody></table></div>
-      {% else %}<p class="empty">No entries yet.</p>{% endif %}
+      {% else %}{% endif %}
     </section>
   </div>
 
@@ -187,7 +188,7 @@ ASHA-104,march,vaccination,300,300,paid,2026-03-28</pre>
     <div class="table-wrap"><table><thead><tr><th>ASHA ID</th><th>Registered</th><th>Month</th><th>Head</th><th>Claimed</th><th>Approved</th><th>Stage</th><th>Stage date</th></tr></thead><tbody>
       {% for row in merged_rows %}<tr><td>{{ row.asha_id }}</td><td>{% if row.registered %}Yes{% else %}No{% endif %}</td><td>{{ row.month }}</td><td>{{ row.head }}</td><td>{{ row.claimed_amount }}{% if row.source == "voucher" %}<br><span class="stage-note">voucher claim, rate {{ row.rate_rupees }} x {{ row.unit_count }}, not verified</span>{% endif %}</td><td>{{ row.approved_amount if row.approved_amount is not none else "-" }}</td><td>{{ row.stage }}{% if stage_text.get(row.stage) %}<br><span class="stage-note">{{ stage_text[row.stage] }}</span>{% endif %}</td><td>{{ row.stage_date or "-" }}</td></tr>{% endfor %}
     </tbody></table></div>
-    {% else %}<p class="empty centered-state">No entries yet.</p>{% endif %}
+    {% else %}{% endif %}
   </section>
 </main>
 <script>

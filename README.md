@@ -24,7 +24,7 @@ Built for the Hack for Social Cause hackathon (Healthcare & Wellbeing). Team Ary
 bash scripts/run_demo.sh
 ```
 
-It creates `demo_run/`, generates random demo secrets once (kept in `demo_run/.env.demo`, git-ignored, reused on every restart, so a new terminal never loses them), migrates, loads the demo story (state `ZZ`), creates `demo-moic`, `demo-bcpm` and `demo-asha1`, and starts the server on `0.0.0.0:8000` (Codespaces port forwarding works). It prints the login address, username and password; the sign-in form is pre-filled, so you only press **Sign in**. Run it again any time: it is idempotent. It uses `demo_run/app.sqlite3` and ignores `ASHA_DATABASE_URL`; only an explicit `ASHA_DATABASE_PATH` points it elsewhere. After pulling new code, stop the server (Ctrl+C) and run it again, or the old page stays.
+It creates `demo_run/`, generates random demo secrets once (kept in `demo_run/.env.demo`, git-ignored, reused on every restart, so a new terminal never loses them), migrates, loads the demo story (state `ZZ`), creates `demo-moic`, `demo-bcpm`, `demo-bam` (payment officer) and `demo-asha1`, and starts the server on `0.0.0.0:8000` (Codespaces port forwarding works). It prints the login address, username and password; the sign-in form is pre-filled, so you only press **Sign in**. Run it again any time: it is idempotent. It uses `demo_run/app.sqlite3` and ignores `ASHA_DATABASE_URL`; only an explicit `ASHA_DATABASE_PATH` points it elsewhere. After pulling new code, stop the server (Ctrl+C) and run it again, or the old page stays.
 
 The manual route (your own accounts):
 
@@ -57,6 +57,15 @@ Hindi voice note or text
 - **Idempotency:** the external WhatsApp message ID is a unique key, so a replayed webhook never creates a second record.
 - **Privacy:** phone numbers are hashed with a salt. The WhatsApp webhook's sender number and profile name are not stored; message content older than `ASHA_INTAKE_PAYLOAD_RETENTION_DAYS` (30) is removed, as are unconfirmed complaint drafts and expired conversation memory. Raw voice bytes are deleted after transcription.
 - **Worker isolation:** a payment record is only shown to the worker it belongs to. A sender who is not a verified, registered ASHA is told her identity is not verified and sees no block record.
+
+## MOIC approvals and payment officer funding
+
+Same sign-in (`/dashboard/login`), two roles, one shared record that the WhatsApp bot reads.
+
+- **MOIC** lands on `/dashboard` and opens `/dashboard/approvals`: approve (amount can only go down) or reject (a reason is required and the ASHA is told it).
+- **Payment officer (BAM, user `demo-bam` in the demo)** lands on `/dashboard/funding`: records the bank reference of funding that was sent. The row becomes `paid`, and the ASHA sees it in WhatsApp. This app does not move money; this step is the officer's record of a payment made elsewhere.
+- Both pages show the same activity log (who, what, when) and a separate record for each ASHA. Each action is also written to the platform audit log.
+- "Load 3 sample ASHAs" on the approvals page loads `data/sample_upload/` (ASHA-101, 102, 103, dummy phones).
 
 ## MOIC Portal (officer dashboard)
 
@@ -101,17 +110,6 @@ EXAMPLE-W1,march,1,EXAMPLE ONLY (fictional) home visit,4,11,44,anm_pending,2026-
 - **The amount is what the voucher claims.** It is not approved or paid. Replies, notices and statements say "वाउचर पर दावा ... मंज़ूर या भुगतान की गई नहीं, रेट वाउचर से लिया गया, प्लेटफ़ॉर्म ने जाँचा नहीं"; the portal shows "voucher claim, rate R x N, not verified" and no approved amount. This repository does not contain the official activity or rate schedule, and nothing here claims to be official.
 - Storage: rows go into the same `officer_status` table (`head` = the printed activity, `claimed_amount` = count x rate). `approved_amount` is stored as 0, because the column is NOT NULL in existing databases, and is always read back as empty for voucher rows. Four nullable columns (`source`, `voucher_line`, `unit_count`, `rate_rupees`) are added by the store's own constructor when missing, the same way earlier columns were. There is no Alembic migration and no data is rewritten, so older rows and databases keep working. The platform tables, claim service and ledger are untouched, and nothing is marked paid.
 - Samples (fictional lines and rates, labelled as such): [`docs/samples/voucher_example.csv`](docs/samples/voucher_example.csv) and the blank [`docs/samples/voucher_template.csv`](docs/samples/voucher_template.csv).
-
-## Officer portals (MOIC and payment officer)
-
-Two separate logins share one record, and the WhatsApp bot reads that same record.
-
-- `/moic/login`: MOIC approves or rejects claims (a reason is required to reject, and the ASHA is told it).
-- `/payment/login`: the payment officer sends funding for approved claims with a bank reference. The row becomes `paid` and the ASHA sees it in WhatsApp.
-- Both portals show the same activity log (who did what, when) and a separate record for each ASHA.
-- Set `ASHA_MOIC_PASSWORD`, `ASHA_PAYMENT_PASSWORD`, `ASHA_PORTAL_SECRET` and `ASHA_SESSION_SALT` (see `.env.example`). A login with an empty password is disabled.
-- The MOIC page has a "Load 3 sample ASHAs" button (`data/sample_upload/`: ASHA-101, 102, 103, dummy phones). CSV upload stays on `/dashboard`.
-- New stage `rejected` is allowed in the status CSV.
 
 ## Run locally
 
