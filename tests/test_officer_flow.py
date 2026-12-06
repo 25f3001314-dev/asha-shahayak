@@ -160,3 +160,9 @@ async def test_chat_photo_endpoint_validates_and_replies(client, settings, monke
     body = r.json()
     assert body["kind"] == "photo" and body["replies"]
     assert any("सत्यापित नहीं" in t or "register" in t for t in body["replies"])
+
+
+async def test_expired_session_form_post_goes_back_to_sign_in(client):
+    r = await client.post("/dashboard/ashas", data={"asha_id": "ASHA-1", "name": "x", "phone": "919876543210"},
+                          follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/dashboard/login"
