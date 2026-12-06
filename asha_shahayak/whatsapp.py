@@ -351,7 +351,7 @@ def _confirmation_context(
         return decided_reply(decision.get("state", "")), FactSet()
     if value:
         return (
-            "आपकी शिकायत सहेज दी गई है और ब्लॉक अधिकारी के डैशबोर्ड पर दिखाई देगी।",
+            "आपकी शिकायत सहेज दी गई है और MOIC पोर्टल पर दिखाई देगी।",
             FactSet(),
         )
     return "ठीक है, शिकायत दर्ज नहीं की गई।", FactSet()

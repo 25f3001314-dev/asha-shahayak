@@ -51,9 +51,10 @@ python -m asha_shahayak.cli demo-register --asha-id DEMO-ASHA-004 --phone 919800
 python -m asha_shahayak.cli demo-register --asha-id DEMO-ASHA-005 --phone 919800000005
 ```
 
-वेबसाइट देखने के लिए दो लॉगिन बनाएँ (एक ब्लॉक अधिकारी, एक आशा):
+वेबसाइट देखने के लिए लॉगिन बनाएँ (MOIC पोर्टल के लिए MOIC और BCPM, और एक आशा). यहाँ वेबसाइट का नाम "MOIC Portal" है; असली UP ASHA Incentive Application में दावे की प्रविष्टि BCPM/BPM करते हैं और MOIC मंज़ूरी देते हैं। यह ऐप दोनों भूमिकाओं को पोर्टल इस्तेमाल करने देता है, पर दावे में प्रविष्टि और मंज़ूरी अलग-अलग व्यक्ति ही करते हैं:
 
 ```bash
+python -m asha_shahayak.cli create-user --username demo-moic --role moic --state ZZ --district DEMO-D1 --block DEMO-B1 --display-name "Demo MOIC"
 python -m asha_shahayak.cli create-user --username demo-bcpm --role bcpm --state ZZ --district DEMO-D1 --block DEMO-B1 --display-name "Demo BCPM"
 python -m asha_shahayak.cli create-user --username demo-asha1 --role asha --state ZZ --asha-id DEMO-ASHA-001
 ```
@@ -137,7 +138,7 @@ python -m asha_shahayak.cli delay-alerts
 
 ## भाग 3: अधिकारी CSV डालता है, आशा को सरल हिंदी में खबर मिलती है
 
-ब्लॉक अधिकारी जो CSV (तालिका वाली फ़ाइल) अपलोड करता है, उसे आशा के लिए सरल हिंदी संदेश में बदला जाता है। नमूना फ़ाइल `docs/samples/demo_status.csv` में है। यह कमांड पहले सिर्फ़ झलक दिखाती है और कुछ सहेजती या भेजती नहीं (तकनीकी साथी के लिए, वेबसाइट चालू रहते दूसरे टर्मिनल में, वही export वाली सेटिंग के साथ):
+MOIC पोर्टल पर MOIC (या BCPM) जो CSV (तालिका वाली फ़ाइल) अपलोड करता है, उसे आशा के लिए सरल हिंदी संदेश में बदला जाता है। नमूना फ़ाइल `docs/samples/demo_status.csv` में है। यह कमांड पहले सिर्फ़ झलक दिखाती है और कुछ सहेजती या भेजती नहीं (तकनीकी साथी के लिए, वेबसाइट चालू रहते दूसरे टर्मिनल में, वही export वाली सेटिंग के साथ):
 
 ```bash
 TOKEN=$(curl -s -X POST http://127.0.0.1:8000/api/v1/auth/login -H 'content-type: application/json' -d '{"username":"demo-bcpm","password":"demo-password-12345"}' | python -c 'import sys,json; print(json.load(sys.stdin)["access_token"])')
@@ -158,7 +159,7 @@ curl -s -X POST http://127.0.0.1:8000/dashboard/notices/csv/preview -H "Authoriz
 
 ब्राउज़र में `http://127.0.0.1:8000/dashboard/login` खोलें।
 
-**अधिकारी का दृश्य.** उपयोगकर्ता नाम `demo-bcpm`, पासवर्ड `demo-password-12345`। फिर `http://127.0.0.1:8000/dashboard/payments?view=stuck` खोलें। आप देखेंगे:
+**अधिकारी का दृश्य.** उपयोगकर्ता नाम `demo-moic` (या `demo-bcpm`), पासवर्ड `demo-password-12345`। फिर `http://127.0.0.1:8000/dashboard/payments?view=stuck` खोलें। आप देखेंगे:
 
 - "Stuck claims, oldest first": रुके हुए दावे, सबसे पुराना ऊपर।
 - हर दावे के आगे: कौन सी आशा, किसके पास रुका (जैसे BAM, MOIC, बैंक), कितने दिन से, और रुकने का कारण।

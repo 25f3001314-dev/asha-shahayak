@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Block officer dashboard</title>
+  <title>MOIC Portal</title>
   <style>
     :root { --ink:#172033; --muted:#667085; --line:#dfe5ee; --surface:#fff; --page:#f4f7fb; --primary:#1769aa; --primary-dark:#0f4f82; }
     * { box-sizing:border-box; }
@@ -64,8 +64,8 @@
 {% set stage_text = {"anm_pending":"ANM voucher pending","moic_pending":"MOIC approval pending","bam_pending":"BAM payment pending","paid":"Payment complete"} %}
 <main class="shell">
   <header>
-    <h1>Block Officer Dashboard</h1>
-    <p class="subtitle">ASHA records, officer status updates, complaints and ledger activity</p>
+    <h1>MOIC Portal</h1>
+    <p class="subtitle">चिकित्सा अधिकारी प्रभारी (MOIC) पोर्टल. ASHA records, officer status updates, complaints and ledger activity</p>
     <p class="refreshed">Updates automatically every 20 seconds. Last refreshed: <span id="refreshed-at">just now</span></p>
     <p class="refreshed">Signed in as <strong>{{ signed_in_as }}</strong>
     {% if can_sign_out %}

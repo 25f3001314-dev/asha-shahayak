@@ -523,7 +523,7 @@ async def test_the_page_grievance_form_needs_csrf_and_records_the_link(api, asha
 async def test_an_officer_page_is_read_only_and_labelled(api, db_settings, world):
     name = new_user(db_settings, Role.MOIC, state_code="UP", block_code="B2")
     login = await api.post("/dashboard/login", data={"username": name, "password": TEST_PASSWORD})
-    assert login.headers["location"] == "/dashboard/payments"
+    assert login.headers["location"] == "/dashboard"  # the MOIC Portal is the MOIC landing page
     page = await api.get("/dashboard/payments")
     assert page.status_code == 200 and "CLM-B" in page.text and "cannot approve, reject or pay" in page.text
     assert "Submit grievance" not in page.text and "Raise a grievance" not in page.text

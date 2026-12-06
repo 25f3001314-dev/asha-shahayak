@@ -289,7 +289,11 @@ EXPECTED = {
         Permission.WORKER_GRIEVANCE_RAISE, Permission.CLAIMS_RECORD,
     },
     Role.ANM: {Permission.AUTH_SELF, Permission.TRACKING_ANM, Permission.CLAIMS_VERIFY},
-    Role.MOIC: {Permission.AUTH_SELF, Permission.TRACKING_MOIC, Permission.CLAIMS_APPROVE},
+    Role.MOIC: {
+        Permission.AUTH_SELF, Permission.DASHBOARD_VIEW, Permission.DASHBOARD_UPLOAD,
+        Permission.DASHBOARD_REGISTRY_RESET, Permission.DASHBOARD_REVIEW_COMPLAINTS,
+        Permission.TRACKING_MOIC, Permission.CLAIMS_APPROVE,
+    },
     Role.BAM: {
         Permission.AUTH_SELF, Permission.PAYMENTS_IMPORT, Permission.PAYMENTS_ATTEST,
         Permission.LEDGER_READ, Permission.RECONCILE_VIEW, Permission.RECONCILE_RUN,

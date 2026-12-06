@@ -149,7 +149,7 @@ MUTATIONS = [
      [(f"{GI}/dashboards/stuck_payments.py", "        .where(Claim.worker_id.in_(ids), Claim.status.notin_(_DONE))",
        "        .where(Claim.status.notin_(_DONE))")],
      ["tests/test_stuck_payments.py"]),
-    ("V4 stuck view: a block officer with no block is shown every block (scope fails open)",
+    ("V4 stuck view: an officer with no block is shown every block (scope fails open)",
      [(f"{GI}/dashboards/common.py", '        if not principal.block_code:\n            raise ScopeError("no block is assigned to this account")',
        "        if False:\n            raise ScopeError(\"no block is assigned to this account\")")],
      ["tests/test_stuck_payments.py", "tests/test_payment_dashboards.py"]),

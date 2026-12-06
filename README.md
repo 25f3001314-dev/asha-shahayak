@@ -2,7 +2,7 @@
 
 **Voice-first incentive transparency and grievance support for ASHA workers.**
 
-ASHA workers are paid per activity, and the payment record sits with the block office. An ASHA who wants to know "has my incentive been paid, and if not, why?" often has to travel to ask. ASHA Sahayak lets her ask in Hindi, by voice or text, and answers from the same record the block officer uploaded.
+ASHA workers are paid per activity, and the payment record sits with the block office. An ASHA who wants to know "has my incentive been paid, and if not, why?" often has to travel to ask. ASHA Sahayak lets her ask in Hindi, by voice or text, and answers from the same record the MOIC or BCPM uploaded to the MOIC Portal.
 
 > **No evidence, no claim.** The assistant never states an amount, date or payment status that the record does not support. An LLM is never allowed to decide money, dates or status.
 
@@ -20,7 +20,7 @@ Built for the Hack for Social Cause hackathon (Healthcare & Wellbeing). Team Ary
 
 Sign-in is required: the dashboard and the chat both show real payment records, so neither is open to anonymous visitors. The chat is also **off unless `ASHA_DEMO_ENABLED=true`**.
 
-1. Start the server with the settings in [Run locally](#run-locally) and create a block-officer account (`python -m asha_shahayak.cli create-user --username officer --role bcpm`).
+1. Start the server with the settings in [Run locally](#run-locally) and create a MOIC Portal account (`python -m asha_shahayak.cli create-user --username officer --role moic`; `--role bcpm` also works).
 2. Open `/dashboard`, sign in, and upload a registry CSV and a status CSV (the sample files are in [`data/`](data)).
 3. Create an ASHA account linked to one of the uploaded IDs, open `/chat` and sign in as her.
 4. Ask a question, for example `vaccination january count 3 amount 300`. She can only ever see her own record.
@@ -48,9 +48,11 @@ Hindi voice note or text
 - **Privacy:** phone numbers are hashed with a salt. The WhatsApp webhook's sender number and profile name are not stored; message content older than `ASHA_INTAKE_PAYLOAD_RETENTION_DAYS` (30) is removed, as are unconfirmed complaint drafts and expired conversation memory. Raw voice bytes are deleted after transcription.
 - **Worker isolation:** a payment record is only shown to the worker it belongs to. A sender who is not a verified, registered ASHA is told her identity is not verified and sees no block record.
 
-## Officer dashboard
+## MOIC Portal (officer dashboard)
 
-The dashboard shows ASHA-confirmed complaints, ledger entries and gap traces. A block officer uploads two CSV files, and the chatbot reads exactly this data.
+The MOIC Portal (Medical Officer In-Charge, चिकित्सा अधिकारी प्रभारी; served at `/dashboard`) shows ASHA-confirmed complaints, ledger entries and gap traces. The MOIC or BCPM uploads two CSV files, and the chatbot reads exactly this data.
+
+In the real UP ASHA Incentive Application (per the IHAT description), claim data entry is done by the BCPM/BPM and the MOIC approves. This app lets either role (`moic` or `bcpm`) use the portal, and the claim workflow still keeps entry and approval by different people: one person cannot decide two stages of a claim or approve a claim they recorded or built.
 
 Registry CSV (`asha_id,phone_number`):
 
@@ -176,7 +178,7 @@ Without a Sarvam key, voice notes go to human callback. Text works without any e
 | `POST /api/v1/payments/import` | Load a payment-status CSV. Records evidence; only an *attested* import (a named officer vouches for it) can confirm a payment |
 | `/api/v1/integration/*`, `/api/v1/tracking/*`, `/api/v1/worker/*` | V3 integration, tracking and worker payment endpoints (signed-in, permission and state scoped). `POST /api/v1/integration/webhooks/{state}/{connector}` takes signed webhooks; see [`docs/WEBHOOKS.md`](docs/WEBHOOKS.md) |
 | `GET /chat` | Demo chat page (only when `ASHA_DEMO_ENABLED`; signed-in users only) |
-| `GET /dashboard`, `/dashboard/login` | Officer dashboard and sign-in page |
+| `GET /dashboard`, `/dashboard/login` | MOIC Portal and sign-in page |
 | `POST /dashboard/registry`, `/dashboard/status`, `/dashboard/data` | Officer CSV uploads (signed-in, CSRF-protected) |
 | `POST /v1/intake` | Durably records a request and returns a receipt |
 | `POST /v1/reconcile` | Text claim -> extraction -> reconciliation -> gap trace. Pass `asha_id` to also look up that worker's block record; without it none is looked up |

@@ -34,9 +34,9 @@ router = APIRouter()
 NO_STORE = {"Cache-Control": "no-store, max-age=0"}
 REASON_CODES = ("missing_payment", "wrong_amount", "wrong_activity", "wrong_month", "other")
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
-# Roles that have no block-officer dashboard but do have a payment tracking page.
+# Roles that have no MOIC Portal (dashboard) access but do have a payment tracking page.
 PAYMENT_PAGE_ROLES = frozenset(
-    {Role.ASHA, Role.ANM, Role.MOIC, Role.BAM, Role.DISTRICT_OFFICER, Role.STATE_OFFICER}
+    {Role.ASHA, Role.ANM, Role.BAM, Role.DISTRICT_OFFICER, Role.STATE_OFFICER}
 )
 
 # Every state-changing route accepts the dashboard session cookie (with CSRF) or the

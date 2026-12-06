@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sign in - Block officer dashboard</title>
+  <title>Sign in - MOIC Portal</title>
   <style>
     :root { --ink:#172033; --muted:#667085; --line:#dfe5ee; --primary:#1769aa; --primary-dark:#0f4f82; }
     * { box-sizing:border-box; }
@@ -21,7 +21,8 @@
 </head>
 <body>
 <main>
-  <h1>Block Officer Dashboard</h1>
+  <h1>MOIC Portal</h1>
+  <p>चिकित्सा अधिकारी प्रभारी (MOIC) पोर्टल</p>
   <p>Sign in with your own account.</p>
   {% if message %}<p class="error" role="alert">{{ message }}</p>{% endif %}
   {% if not auth_ready %}<p class="warning" role="alert">Sign-in is not set up on this server (ASHA_AUTH_SECRET_KEY is missing).</p>{% endif %}

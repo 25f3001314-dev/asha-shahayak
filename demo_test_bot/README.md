@@ -6,7 +6,7 @@ speech-to-text integration when `ASHA_SARVAM_API_KEY` is configured.
 
 The bot is **off unless `ASHA_DEMO_ENABLED=true`**, and every request needs a signed-in
 user (create one with `python -m asha_shahayak.cli create-user`; see the main README). A
-signed-in ASHA can only see her own record; a block officer can look up any ID. It listens
+signed-in ASHA can only see her own record; a MOIC or BCPM officer can look up any ID. It listens
 on 127.0.0.1 only; do not expose it without a reverse proxy and TLS.
 
 From the repository root:

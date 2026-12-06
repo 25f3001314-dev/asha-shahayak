@@ -87,7 +87,15 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     ),
     Role.ANM: frozenset({Permission.AUTH_SELF, Permission.TRACKING_ANM, Permission.CLAIMS_VERIFY}),
     Role.BCPM: _BLOCK_OFFICER,
-    Role.MOIC: frozenset({Permission.AUTH_SELF, Permission.TRACKING_MOIC, Permission.CLAIMS_APPROVE}),
+    # The MOIC Portal (/dashboard) is where the MOIC works, so MOIC holds the dashboard
+    # permissions. BCPM keeps them too. Claim entry stays BCPM only, approval MOIC only.
+    Role.MOIC: frozenset(
+        {
+            Permission.AUTH_SELF, Permission.DASHBOARD_VIEW, Permission.DASHBOARD_UPLOAD,
+            Permission.DASHBOARD_REGISTRY_RESET, Permission.DASHBOARD_REVIEW_COMPLAINTS,
+            Permission.TRACKING_MOIC, Permission.CLAIMS_APPROVE,
+        }
+    ),
     # The BAM handles the financial record and the payment file, so the BAM reconciles.
     Role.BAM: frozenset(
         {

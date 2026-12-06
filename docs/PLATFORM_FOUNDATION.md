@@ -179,7 +179,7 @@ Partial or not built in V4:
   `complaints`, `asha_registry`, `officer_status`, ...). With `ASHA_DATABASE_URL` set, platform
   data is on PostgreSQL but the chatbot still writes to `ASHA_DATABASE_PATH`.
 * **The legacy registry/status data has no jurisdiction**, so that dashboard is one block's data
-  and only block-officer and admin roles may use it.
+  and only the MOIC, BCPM and admin roles may use it (the MOIC Portal).
 * **The legacy `asha_registry` is not linked to `workers`.** Nothing copies one into the other.
 * **No durable outbox for WhatsApp webhook processing.** The V3 sync queue is database-backed, but
   nothing in the application starts it: `enqueue_due` and `run_pending` are library functions, and no

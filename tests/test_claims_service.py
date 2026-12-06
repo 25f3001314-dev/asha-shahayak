@@ -12,7 +12,7 @@ from httpx import ASGITransport, AsyncClient
 
 from asha_shahayak import claims_service as cs
 from asha_shahayak.api import app
-from asha_shahayak.auth.permissions import ROLE_PERMISSIONS
+from asha_shahayak.auth.permissions import ROLE_PERMISSIONS, Permission
 from asha_shahayak.auth.principal import Principal
 from asha_shahayak.auth.service import AuthService
 from asha_shahayak.config import get_settings
@@ -405,3 +405,19 @@ def test_an_independent_bcpm_can_still_enter_the_claim(world):
     cs.transition(db, w["anm"], claim, "anm", cs.ADVANCE)
     cs.transition(db, w["bcpm"], claim, "bcpm", cs.ADVANCE)
     assert claim.status == "bcpm_verified"
+
+
+def test_moic_holding_portal_permissions_still_cannot_enter_or_record_and_bcpm_cannot_approve(world):
+    # The MOIC Portal is open to MOIC and BCPM, but entry stays BCPM and approval stays MOIC.
+    w = world
+    assert w["moic"].has(Permission.DASHBOARD_UPLOAD)
+    record(w, 2)
+    claim = cs.build_claim(w["db"], w["asha"], w["worker"], 2026, 3, now=NOW).claim
+    cs.transition(w["db"], w["anm"], claim, "anm", cs.ADVANCE)
+    assert code(cs.transition, w["db"], w["moic"], claim, "bcpm", cs.ADVANCE) == "forbidden"
+    assert code(cs.record_activity, w["db"], w["moic"], w["worker"], activity_type="immunization",
+                activity_date=date(2026, 3, 9), beneficiary_ref="z") == "forbidden"
+    cs.transition(w["db"], w["bcpm"], claim, "bcpm", cs.ADVANCE)
+    assert code(cs.transition, w["db"], w["bcpm"], claim, "moic", cs.ADVANCE) == "forbidden"
+    cs.transition(w["db"], w["moic"], claim, "moic", cs.ADVANCE)
+    assert claim.status == "moic_approved"
