@@ -61,7 +61,7 @@ from .government_integration.dashboards.voice_status import MONTH_HI, MONTH_KEYS
 from .government_integration.dashboards.worker_access import worker_for_registered_asha_id
 from .government_integration.demo_marker import BADGE_HI, NOTE_HI, demo_claim_ids, is_demo_asha_id
 from .registry import AshaRegistry
-from .status import STAGE_LABELS, StatusStore
+from .status import STAGE_LABELS, StatusStore, voucher_claim_line
 from .validator import validate_reply
 
 logger = logging.getLogger(__name__)
@@ -288,6 +288,10 @@ def csv_notices(settings: Settings, content: bytes, *, principal: Principal | No
                         "यह ब्लॉक का अपना रिकॉर्ड है, बैंक की पुष्टि नहीं।")
             else:
                 line = f"आपके {label} का भुगतान अब ब्लॉक रिकॉर्ड में {STAGE_LABELS[row['stage']]} चरण पर है।"
+                claim = voucher_claim_line(row)
+                if claim:
+                    facts.append(Fact("claimed_amount", row["claimed_amount"], EvidenceState.VERIFIED, "block_csv"))
+                    line = f"{line} {claim}"
             pairs.append((line, FactSet(tuple(facts))))
         lines = [line for line, _ in pairs]
         if is_demo_asha_id(asha_id):

@@ -22,7 +22,7 @@ from ...db.base import utcnow
 from ...db.engine import session_scope
 from ...db.models import Claim, PaymentEventDetail, Worker
 from ...factset import EvidenceState, Fact, FactSet
-from ...status import STAGE_LABELS, StatusStore
+from ...status import STAGE_LABELS, StatusStore, voucher_claim_line
 from ...validator import safe_fallback, validate_reply
 from ..access import StateScope
 from ..demo_marker import BADGE_HI, NOTE_HI, demo_claim_ids
@@ -256,6 +256,10 @@ def officer_status_lines(rows: list[dict], limit: int = STATEMENT_MAX_MONTHS) ->
             line = f"{label}: ब्लॉक रिकॉर्ड में भुगतान हो चुका है: ₹{row['approved_amount']}।"
         else:
             line = f"{label}: ब्लॉक रिकॉर्ड में स्थिति: {STAGE_LABELS[row['stage']]}।"
+            claim = voucher_claim_line(row)
+            if claim:
+                facts.append(Fact("claimed_amount", row["claimed_amount"], EvidenceState.VERIFIED, "block_csv"))
+                line = f"{line} {claim}"
         out.append((line, FactSet(tuple(facts))))
         if len(out) >= limit:
             break

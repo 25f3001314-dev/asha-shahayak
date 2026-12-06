@@ -28,7 +28,7 @@ from .session import QueryMemory, sender_hash
 from .reconciliation import reconcile_saved_text
 from .registry import AshaRegistry
 from .storage import IntakeStore
-from .status import STAGE_LABELS, StatusStore
+from .status import STAGE_LABELS, StatusStore, voucher_claim_line
 from .tts import synthesize_hindi
 from .validator import safe_fallback, validate_reply
 from .government_integration.dashboards.voice_status import (
@@ -229,6 +229,9 @@ def build_reply(result: dict, receipt_id: str) -> str:
             )
         else:
             lines.append(f"ब्लॉक रिकॉर्ड में स्थिति: {STAGE_LABELS[stage]}।")
+            voucher_line = voucher_claim_line(status)
+            if voucher_line:
+                lines.append(voucher_line)
             lines.append(
                 "सामान्य चक्र के अनुसार, पक्का नहीं: 20 तारीख ANM voucher, "
                 "28 तारीख MOIC approval, अगले महीने की 5 तारीख BAM payment।"
