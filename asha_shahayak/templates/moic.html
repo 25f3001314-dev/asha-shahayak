@@ -5,6 +5,7 @@
   <h1>{{ info.title }}</h1>
   <p class="muted">Approve or reject ASHA payment claims. Approved claims go to the payment officer, who then sends the funding.</p>
   {% if message %}<p class="toast{% if message_is_error %} error{% endif %}" role="status">{{ message }}</p>{% endif %}
+  <p><a href="/dashboard">Upload ASHA CSV files, complaints and ledger →</a></p>
   {{ tiles(counts) }}
 
   {% if moic_queue %}

@@ -21,6 +21,10 @@ REASON_CODES = ("missing_payment", "wrong_amount", "wrong_activity", "wrong_mont
 
 
 def officer_token(request: Request, settings: Annotated[Settings, Depends(get_settings)]) -> str:
+    from .portal import COOKIE, read_cookie
+    session = read_cookie(settings, request.cookies.get(COOKIE))
+    if session and session[0] == "moic":
+        return settings.officer_token  # signed-in MOIC needs no token
     supplied = request.headers.get("x-officer-token") or request.query_params.get("token")
     if not supplied or not secrets.compare_digest(
         supplied.encode("utf-8"), settings.officer_token.encode("utf-8")

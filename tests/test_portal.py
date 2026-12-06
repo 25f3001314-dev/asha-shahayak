@@ -111,3 +111,11 @@ async def test_tampered_cookie_is_rejected(settings):
     async with client() as c:
         c.cookies.set("asha_portal", "moic|moic|9999999999|deadbeef")
         assert "Sign in" in (await c.get("/moic")).text
+
+
+@pytest.mark.asyncio
+async def test_signed_in_moic_opens_dashboard_without_token(settings):
+    async with client() as c:
+        assert (await c.get("/dashboard")).status_code == 401
+        await login(c, "moic", "moic-pass")
+        assert (await c.get("/dashboard")).status_code == 200
