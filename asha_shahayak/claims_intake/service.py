@@ -33,6 +33,41 @@ def _worker_for_sender(settings: Settings, sender: str) -> Worker | None:
         return worker_for_registered_asha_id(db, asha_id)
 
 
+_FLAG_TEXT = {
+    "verified_rate_or_mapping_unavailable": "दर/मैपिंग उपलब्ध नहीं",
+    "quantity_missing_or_invalid": "संख्या साफ़ नहीं",
+    "unit_rate_mismatch": "दर मेल नहीं खाती",
+    "asha_total_mismatch": "जोड़ गलत",
+    "activity_missing": "गतिविधि साफ़ नहीं",
+    "invalid_amount": "राशि साफ़ नहीं",
+}
+
+
+def _read_summary(validation: IntakeValidation, *, only_problems: bool = False, limit: int = 8) -> str:
+    """What the form reader saw, one short line per filled row, so the ASHA can check it."""
+    rows: list[str] = []
+    if "asha_id_mismatch" in validation.flags:
+        rows.append("⚠ फ़ॉर्म की ASHA ID आपकी ID से मेल नहीं खाती")
+    if "asha_name_mismatch" in validation.flags:
+        rows.append("⚠ फ़ॉर्म का नाम आपके नाम से मेल नहीं खाता")
+    for line in validation.lines:
+        if only_problems and not line.flags:
+            continue
+        rate = f"₹{line.unit_rate_paise // 100}" if line.unit_rate_paise is not None else "दर ?"
+        text = f"क्रम {line.sequence}: {line.quantity or '?'} × {rate}"
+        if line.asha_total_paise is not None:
+            text += f" = ₹{line.asha_total_paise // 100}"
+        reasons = list(dict.fromkeys(_FLAG_TEXT[f] for f in line.flags if f in _FLAG_TEXT))
+        if reasons:
+            text += " ⚠ " + ", ".join(reasons)
+        rows.append(text)
+    extra = len(rows) - limit
+    rows = rows[:limit]
+    if extra > 0:
+        rows.append(f"... और {extra} पंक्तियाँ")
+    return "\n".join(rows)
+
+
 def _guidance(validation: IntakeValidation) -> str:
     if validation.status == "incomplete":
         if "verified_rate_or_mapping_unavailable" in validation.flags:
@@ -189,12 +224,17 @@ async def process_photo_document(
                 data = validation.as_dict()
                 demo_notice = any(line.demo_rate for line in validation.lines)
                 message_text = (
-                    "फ़ोटो से गतिविधि और संख्या पढ़ी गई। जानकारी सही है? केवल हाँ या नहीं लिखें।"
+                    "फ़ोटो से गतिविधि और संख्या पढ़ी गई:\n"
+                    f"{_read_summary(validation)}\n"
+                    "जानकारी सही है? केवल हाँ या नहीं लिखें।"
                 )
                 if demo_notice:
                     message_text += " कुछ गणना डेमो दर पर है; यह आधिकारिक हक़ नहीं है।"
             else:
                 data = validation.as_dict()
+                problems = _read_summary(validation, only_problems=True)
+                if problems and message_text:
+                    message_text += f"\nपढ़ा गया:\n{problems}"
         store.save_extraction(
             db, intake, extraction, status=status, validation=data
         )

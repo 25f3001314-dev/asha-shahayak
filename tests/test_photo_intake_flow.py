@@ -212,3 +212,39 @@ def test_untouched_printed_rows_are_ignored_but_a_blank_form_is_not_a_claim():
     empty = validate_extraction(_extraction().model_copy(update={"rows": [blank, blank]}),
                                 expected_asha_id="ASHA-101", expected_asha_name="Test Worker", activity_rates=rates)
     assert empty.status == "incomplete" and "rows" in empty.missing_fields
+
+
+async def test_the_reply_shows_what_was_read_and_which_row_failed(tmp_path, monkeypatch):
+    import asha_shahayak.claims_intake.service as service
+
+    settings = _settings(tmp_path)
+    _prepare(settings)
+    rows = [
+        ActivityRow(sequence=1, incentive_per_unit_rupees=Decimal("200"), monthly_quantity=2,
+                    asha_total_rupees=Decimal("400")),
+        ActivityRow(sequence=30, incentive_per_unit_rupees=Decimal("100"), monthly_quantity=3,
+                    asha_total_rupees=Decimal("300")),
+    ]
+    monkeypatch.setattr(service, "get_document_reader",
+                        lambda _s: MockDocumentReader(_extraction().model_copy(update={"rows": rows})))
+    said: list[str] = []
+
+    async def collect(text):
+        said.append(text)
+
+    await process_photo_document(
+        {"from": SENDER, "type": "image", "id": "wamid-x", "image": {"id": "media-1"}},
+        settings, FakeMediaClient(), "R1", reply=collect,
+    )
+    text = "\n".join(said)
+    assert "क्रम 30" in text and "दर/मैपिंग उपलब्ध नहीं" in text and "क्रम 1:" not in said[-1]
+
+    ok_rows = [rows[0]]
+    monkeypatch.setattr(service, "get_document_reader",
+                        lambda _s: MockDocumentReader(_extraction().model_copy(update={"rows": ok_rows})))
+    said.clear()
+    await process_photo_document(
+        {"from": SENDER, "type": "image", "id": "wamid-y", "image": {"id": "media-1"}},
+        settings, FakeMediaClient(), "R2", reply=collect,
+    )
+    assert "क्रम 1: 2 × ₹200 = ₹400" in said[-1] and "हाँ या नहीं" in said[-1]
