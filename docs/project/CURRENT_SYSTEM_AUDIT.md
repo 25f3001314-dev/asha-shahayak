@@ -2,7 +2,7 @@
 
 > **Status update (2026-12-04):** this document describes the repository as audited, at commit
 > `c676859`. The critical and high findings that were fixed afterwards, and those that were not,
-> are tracked in [docs/PLATFORM_FOUNDATION.md](docs/PLATFORM_FOUNDATION.md#4-audit-findings-status).
+> are tracked in [docs/PLATFORM_FOUNDATION.md](../PLATFORM_FOUNDATION.md#4-audit-findings-status).
 
 **Audit date:** 2026-12-04  
 **Repository:** `25f3001314-dev/asha-shahayak`  
@@ -58,7 +58,7 @@ The audit inspected:
 - All 25 Python package modules under `asha_shahayak/`.
 - `demo_test_bot/` backend and browser UI.
 - Both HTML interfaces.
-- `README.md`, `PROJECT_REPORT.md`, `.env.example`, `.gitignore`, and `pyproject.toml`.
+- `README.md`, `docs/project/PROJECT_REPORT.md`, `.env.example`, `.gitignore`, and `pyproject.toml`.
 - All bundled CSV files and `seed_demo.py`.
 - The privacy, terms, and data-deletion pages.
 - All 24 test files.
@@ -66,7 +66,7 @@ The audit inspected:
 
 No `CONTRIBUTING.md` was present. The working tree was clean before this audit document was created.
 
-Static findings were checked against source rather than accepted from `README.md` or `PROJECT_REPORT.md`. The historical report is useful, but several details in it are stale; those differences are recorded below.
+Static findings were checked against source rather than accepted from `README.md` or `docs/project/PROJECT_REPORT.md`. The historical report is useful, but several details in it are stale; those differences are recorded below.
 
 ## 3. Baseline Test Results
 
@@ -601,7 +601,7 @@ No production `TODO`, `FIXME`, or empty `pass` implementation was found. The onl
 3. The privacy statement that phone numbers are not stored in plaintext is true for `asha_registry`, but not for complete raw WhatsApp webhook payloads.
 4. `.env.example` omits Meta settings, `WA_REPLY`, database path, Graph version, receipt prefix, and TTS model/speaker controls.
 5. The README configuration table omits at least the API key and database path.
-6. `PROJECT_REPORT.md` contains useful findings but stale descriptions of demo session handling, browser audio storage, and Sarvam model selection.
+6. `docs/project/PROJECT_REPORT.md` contains useful findings but stale descriptions of demo session handling, browser audio storage, and Sarvam model selection.
 7. There is no dependency lock, Dockerfile, Procfile, Render manifest, CI workflow, or versioned deployment configuration.
 
 ## 12. Test Inventory and Coverage

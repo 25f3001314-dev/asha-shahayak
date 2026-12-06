@@ -62,7 +62,7 @@ rejection, an import through `SyncEngine` that confirms nothing, and a repeat im
 ## Registering and testing
 
 Register an adapter factory with `StateConnectorRegistry.register_adapter(state, system, mode, factory)`
-(`STATE_ONBOARDING_GUIDE.md`). Put synthetic fixtures under `tests/fixtures/government/` and mark tests
+(`docs/integration/STATE_ONBOARDING_GUIDE.md`). Put synthetic fixtures under `tests/fixtures/government/` and mark tests
 `pytest.mark.govint`. Test against `mock_server` (an in-process transport, invented endpoints) and
 never against a real endpoint. Run `.venv/bin/python -m pytest -q -m govint` on SQLite and with
 `ASHA_TEST_DATABASE_URL` for PostgreSQL.

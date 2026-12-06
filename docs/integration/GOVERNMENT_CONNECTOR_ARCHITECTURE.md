@@ -1,6 +1,6 @@
 # Government connector architecture (V3)
 
-Companion to `GOVERNMENT_INTEGRATION_RESEARCH.md`. It adapts the V3 specification to the code
+Companion to `docs/integration/GOVERNMENT_INTEGRATION_RESEARCH.md`. It adapts the V3 specification to the code
 that exists. The specification names `backend/app/government_integration/`; that path does not
 exist here. The package is `asha_shahayak/`, so the V3 code goes in
 `asha_shahayak/government_integration/`.

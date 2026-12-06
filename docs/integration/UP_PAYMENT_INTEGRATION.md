@@ -1,7 +1,7 @@
 # Uttar Pradesh payment integration
 
 How an ASHA incentive payment is tracked for Uttar Pradesh (UP) in this application, and what is
-real. Read `GOVERNMENT_INTEGRATION_RESEARCH.md` for the sources. The honest summary: **no UP
+real. Read `docs/integration/GOVERNMENT_INTEGRATION_RESEARCH.md` for the sources. The honest summary: **no UP
 government system is connected.** What works is the tracking engine, demonstrated with synthetic
 data and with files an authorised officer provides in this platform's own template.
 
@@ -71,10 +71,10 @@ layout from the system owner.
 
 A bank or payment response is matched to a claim by claim number or transaction reference, never
 guessed. Amount differences, partial payments, duplicates, conflicting sources, returns and reversals
-go to the review queue. See `RECONCILIATION_ENGINE.md`.
+go to the review queue. See `docs/integration/RECONCILIATION_ENGINE.md`.
 
 ## Open questions for the UP owners
 
-See section 11 of `GOVERNMENT_INTEGRATION_RESEARCH.md` (which system returns which status, the
+See section 11 of `docs/integration/GOVERNMENT_INTEGRATION_RESEARCH.md` (which system returns which status, the
 official file formats, the identifier that ties a voucher to a payment line, the current head-wise
 rates, who may authorise read-only access).

@@ -1,6 +1,6 @@
 """Connector preparation for FAMS, PFMS, eKavach, ABDM HFR and an NPCI-related status feed.
 
-What is and is not known (GOVERNMENT_INTEGRATION_RESEARCH.md): no public interface
+What is and is not known (docs/integration/GOVERNMENT_INTEGRATION_RESEARCH.md): no public interface
 specification for any of these systems was verified. So:
 
 * Every adapter here is a LIVE-mode connector whose honest status is DOCUMENTATION_PENDING.

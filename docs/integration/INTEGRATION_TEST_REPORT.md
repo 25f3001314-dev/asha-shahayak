@@ -75,7 +75,7 @@ exists (`test_no_approval_or_payment_endpoint_is_exposed`); no speech or languag
 
 Still synthetic and mocked: no government endpoint, no live Meta, no live Sarvam. New test files:
 `tests/test_claims_service.py`, `test_demo_story.py`, `test_stuck_payments.py`, `test_statement_notices.py`,
-`test_demo_walkthrough.py`. The commands in `DEMO_WALKTHROUGH_HI.md` were run on a scratch database and
+`test_demo_walkthrough.py`. The commands in `docs/project/DEMO_WALKTHROUGH_HI.md` were run on a scratch database and
 their Hindi output matched the guide; the web pages were fetched with a real uvicorn and curl (login,
 stuck view, CSV preview and queue).
 

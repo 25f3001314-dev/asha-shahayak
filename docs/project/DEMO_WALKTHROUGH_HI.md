@@ -177,7 +177,7 @@ curl -s -X POST http://127.0.0.1:8000/dashboard/notices/csv/preview -H "Authoriz
    python -m asha_shahayak.cli demo-fast-forward --claim-id <claim-uuid>
    ```
 
-   यह केवल `ZZ` state के synthetic worker और demo ANM/BCPM accounts वाला pending claim स्वीकारता है; प्रत्येक निर्णय पर `SYNTHETIC/डेमो` निशान रहता है। किसी असली claim या भुगतान पर इसका असर नहीं होता। CSV v2 के लिखित नियम और sample अलग से [`docs/CSV_RULE_V2_HI.md`](docs/CSV_RULE_V2_HI.md) और [`docs/samples/status_v2_sample.csv`](docs/samples/status_v2_sample.csv) में हैं; KIRO Section F उपलब्ध न होने से वे photo-intake का contract नहीं हैं।
+   यह केवल `ZZ` state के synthetic worker और demo ANM/BCPM accounts वाला pending claim स्वीकारता है; प्रत्येक निर्णय पर `SYNTHETIC/डेमो` निशान रहता है। किसी असली claim या भुगतान पर इसका असर नहीं होता। CSV v2 के लिखित नियम और sample अलग से [`docs/CSV_RULE_V2_HI.md`](../CSV_RULE_V2_HI.md) और [`docs/samples/status_v2_sample.csv`](../samples/status_v2_sample.csv) में हैं; KIRO Section F उपलब्ध न होने से वे photo-intake का contract नहीं हैं।
 
 ## जो इस डेमो में असली नहीं है
 
@@ -187,7 +187,7 @@ curl -s -X POST http://127.0.0.1:8000/dashboard/notices/csv/preview -H "Authoriz
 - अपने-आप चलने वाला कोई शेड्यूलर नहीं है। हर कदम माँगने पर चलता है।
 - अस्वीकार का कारण (जैसे PFMS ने क्यों लौटाया) सिस्टम में सहेजा नहीं जाता, इसलिए वह "UNKNOWN" रहता है।
 
-अधिक जानकारी: `DELAY_ANALYSIS.md` (देरी क्यों होती है), `docs/DEMO_STORY_AND_WATCHERS.md`, `docs/WHATSAPP_STATEMENT_AND_NOTICES.md`।
+अधिक जानकारी: `docs/project/DELAY_ANALYSIS.md` (देरी क्यों होती है), `docs/DEMO_STORY_AND_WATCHERS.md`, `docs/WHATSAPP_STATEMENT_AND_NOTICES.md`।
 
 ## सफ़ाई
 

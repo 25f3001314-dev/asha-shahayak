@@ -57,5 +57,5 @@ not bind anyone. Two demo-only commands close that gap without Meta:
 * `python -m asha_shahayak.cli demo-ask --phone 919800000001 "मेरा हिसाब"` prints the reply the webhook
   would give (same code, same validation). Nothing is sent.
 
-The step-by-step guide for judges is `DEMO_WALKTHROUGH_HI.md`. A sample officer CSV is in
+The step-by-step guide for judges is `docs/project/DEMO_WALKTHROUGH_HI.md`. A sample officer CSV is in
 `docs/samples/demo_status.csv`.

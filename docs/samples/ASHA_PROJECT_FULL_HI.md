@@ -96,7 +96,7 @@
 - नया समानांतर रास्ता नहीं। `record_activity` → `build_claim` → `transition` का ही उपयोग।
 - WhatsApp की ASHA platform का `users` खाता नहीं है; वह registry से बंधी है (फ़ोन hash → `asha_id`, `worker_for_registered_asha_id`)। इसलिए एक सीमित **"whatsapp-intake" service principal**: सिर्फ़ `CLAIMS_RECORD`, सिर्फ़ उसी registry-बंधी ASHA के लिए, audit में चैनल "whatsapp" (या "demo-bot")। `ClaimSource.ASHA_SUBMITTED`। फ़ोटो का संदर्भ दावे से जुड़ा।
 - **`demo-fast-forward` CLI:** demo ANM/BCPM खातों से चरण पूरे करे और "SYNTHETIC/डेमो" चिह्न रखे, ताकि मंच पर तुरंत MOIC का चरण दिखे। असली रास्ते में कोई चरण मत छोड़ो या ढीला मत करो।
-- demo खाते मौजूदा `cli create-user` से (`demo-asha`, `demo-anm`, `demo-bcpm`, `demo-moic`), जैसा `DEMO_WALKTHROUGH_HI.md` में है।
+- demo खाते मौजूदा `cli create-user` से (`demo-asha`, `demo-anm`, `demo-bcpm`, `demo-moic`), जैसा `docs/project/DEMO_WALKTHROUGH_HI.md` में है।
 
 ### 5.5 रेट-सूची और गतिविधियों का मेल
 - असली सत्यापित दरें अभी नहीं हैं। **कोई दर अंदाज़े से मत लिखो।**
@@ -160,7 +160,7 @@
 - CSV v2: नया header, पुराने दोनों format, हर नया stage, `remark` की अनिवार्यता, हर flag, अज्ञात `head`, दशमलव या नकारात्मक `units`, दोहराई पंक्ति।
 - मौजूदा सारे tests पास (≥ 677 passed)।
 
-**पूरा तब:** सेक्शन 8 की स्क्रिप्ट demo bot पर offline चलती है, flag बंद होने पर पुराना व्यवहार नहीं बदलता, सब कुछ fail-closed है, और README और `DEMO_WALKTHROUGH_HI.md` में सच-सच लिखा है कि क्या बना, क्या mock-tested है और क्या बाकी है।
+**पूरा तब:** सेक्शन 8 की स्क्रिप्ट demo bot पर offline चलती है, flag बंद होने पर पुराना व्यवहार नहीं बदलता, सब कुछ fail-closed है, और README और `docs/project/DEMO_WALKTHROUGH_HI.md` में सच-सच लिखा है कि क्या बना, क्या mock-tested है और क्या बाकी है।
 
 ## 10. ईमानदार सीमाएँ (README में भी लिखो)
 - असली WhatsApp नंबर और असली ASHA के साथ पूरा test अभी नहीं हुआ।

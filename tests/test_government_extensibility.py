@@ -90,7 +90,7 @@ def test_export_script_runs_clean(tmp_path):
 def test_the_report_names_only_tests_that_exist():
     import re
 
-    report = (ROOT / "INTEGRATION_TEST_REPORT.md").read_text(encoding="utf-8")
+    report = (ROOT / "docs/integration/INTEGRATION_TEST_REPORT.md").read_text(encoding="utf-8")
     references = set(re.findall(r"`(tests/[a-z_]+\.py)::(\w+)`", report))
     assert len(references) > 50
     missing = [f"{path}::{name}" for path, name in sorted(references)

@@ -3,7 +3,7 @@
 SINGLE PROCESS ONLY. Counters live in this process's memory, so with several workers or replicas each
 one enforces its own limit and the effective limit is the limit times the number of processes, and a
 restart resets every counter. For a multi-process deployment, enforce the limit at the reverse proxy or
-gateway as well (see INTEGRATION_SECURITY.md). The key is the caller's network address as seen by the
+gateway as well (see docs/integration/INTEGRATION_SECURITY.md). The key is the caller's network address as seen by the
 application (behind a proxy this is the proxy's address unless the server is started with forwarded
 header support).
 

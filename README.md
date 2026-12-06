@@ -160,13 +160,13 @@ Branch `feature/v3-government-integration-layer` adds a layer that **observes** 
 - **What is real:** **no government system is connected.** No connector is `SANDBOX_CONNECTED` or `PRODUCTION_CONNECTED`. The PFMS, FAMS, eKavach, HFR and NPCI adapters are `DOCUMENTATION_PENDING` because no interface specification was available (some sources were unreachable, so those APIs are not verified). Results from the bundled mock government server are **synthetic**. Real data enters only as files in this platform's own CSV template, optionally attested by a named officer.
 - **Approval is not payment.** A payment shows as confirmed only when a non-synthetic bank or payment response is verified. No event means "not available", never a guess.
 - **Run the integration tests:** `.venv/bin/python -m pytest -q -m govint` (synthetic fixtures, never a real endpoint).
-- **Read next:** [`GOVERNMENT_INTEGRATION_RESEARCH.md`](GOVERNMENT_INTEGRATION_RESEARCH.md), [`GOVERNMENT_CONNECTOR_ARCHITECTURE.md`](GOVERNMENT_CONNECTOR_ARCHITECTURE.md), [`UP_PAYMENT_INTEGRATION.md`](UP_PAYMENT_INTEGRATION.md), [`PFMS_INTEGRATION_SPEC.md`](PFMS_INTEGRATION_SPEC.md), [`FAMS_INTEGRATION_SPEC.md`](FAMS_INTEGRATION_SPEC.md), [`EKAVACH_INTEGRATION_SPEC.md`](EKAVACH_INTEGRATION_SPEC.md), [`PAYMENT_EVENT_MODEL.md`](PAYMENT_EVENT_MODEL.md), [`RECONCILIATION_ENGINE.md`](RECONCILIATION_ENGINE.md), [`INTEGRATION_SECURITY.md`](INTEGRATION_SECURITY.md), [`STATE_ONBOARDING_GUIDE.md`](STATE_ONBOARDING_GUIDE.md), [`CONNECTOR_DEVELOPER_GUIDE.md`](CONNECTOR_DEVELOPER_GUIDE.md), [`INTEGRATION_TEST_REPORT.md`](INTEGRATION_TEST_REPORT.md), [`docs/WEBHOOKS.md`](docs/WEBHOOKS.md), [`docs/LICENSE_ATTRIBUTION.md`](docs/LICENSE_ATTRIBUTION.md).
+- **Read next:** [`docs/integration/GOVERNMENT_INTEGRATION_RESEARCH.md`](docs/integration/GOVERNMENT_INTEGRATION_RESEARCH.md), [`docs/integration/GOVERNMENT_CONNECTOR_ARCHITECTURE.md`](docs/integration/GOVERNMENT_CONNECTOR_ARCHITECTURE.md), [`docs/integration/UP_PAYMENT_INTEGRATION.md`](docs/integration/UP_PAYMENT_INTEGRATION.md), [`docs/integration/PFMS_INTEGRATION_SPEC.md`](docs/integration/PFMS_INTEGRATION_SPEC.md), [`docs/integration/FAMS_INTEGRATION_SPEC.md`](docs/integration/FAMS_INTEGRATION_SPEC.md), [`docs/integration/EKAVACH_INTEGRATION_SPEC.md`](docs/integration/EKAVACH_INTEGRATION_SPEC.md), [`docs/integration/PAYMENT_EVENT_MODEL.md`](docs/integration/PAYMENT_EVENT_MODEL.md), [`docs/integration/RECONCILIATION_ENGINE.md`](docs/integration/RECONCILIATION_ENGINE.md), [`docs/integration/INTEGRATION_SECURITY.md`](docs/integration/INTEGRATION_SECURITY.md), [`docs/integration/STATE_ONBOARDING_GUIDE.md`](docs/integration/STATE_ONBOARDING_GUIDE.md), [`docs/integration/CONNECTOR_DEVELOPER_GUIDE.md`](docs/integration/CONNECTOR_DEVELOPER_GUIDE.md), [`docs/integration/INTEGRATION_TEST_REPORT.md`](docs/integration/INTEGRATION_TEST_REPORT.md), [`docs/WEBHOOKS.md`](docs/WEBHOOKS.md), [`docs/LICENSE_ATTRIBUTION.md`](docs/LICENSE_ATTRIBUTION.md).
 - **For partners:** OpenAPI in `docs/openapi.json`, JSON schemas in `docs/schemas/`, CSV templates in `docs/templates/`, an example connector in `asha_shahayak/government_integration/examples/`, and tools in `tools/` (`export_contracts.py`, `mutation_check.py`, `perf_ledger.py`).
 - **Docker:** a `Dockerfile` and `docker-compose.yml` are provided but **were not built or run** (no Docker daemon was available where they were written). Review and build them before relying on them.
 
 ## V4: WhatsApp payment journey (prototype)
 
-Branch `feature/v4-whatsapp-payment-journey` builds on V3 so an ASHA can ask on WhatsApp where her money is, and an officer can see where claims wait. **It never releases money, and no government system is connected.** Judges: start with [`DEMO_WALKTHROUGH_HI.md`](DEMO_WALKTHROUGH_HI.md) (Hindi, exact commands). Why payments are delayed: [`DELAY_ANALYSIS.md`](DELAY_ANALYSIS.md) (analysis from repository documents and public sources, not measured data).
+Branch `feature/v4-whatsapp-payment-journey` builds on V3 so an ASHA can ask on WhatsApp where her money is, and an officer can see where claims wait. **It never releases money, and no government system is connected.** Judges: start with [`docs/project/DEMO_WALKTHROUGH_HI.md`](docs/project/DEMO_WALKTHROUGH_HI.md) (Hindi, exact commands). Why payments are delayed: [`docs/project/DELAY_ANALYSIS.md`](docs/project/DELAY_ANALYSIS.md) (analysis from repository documents and public sources, not measured data).
 
 ### WhatsApp photo-to-claim intake
 
@@ -197,7 +197,7 @@ The separate photo-intake flow accepts WhatsApp JPEG/PNG images and PDF document
 | Link from the WhatsApp registry to platform workers | **Partial**: by ASHA ID only. Phone numbers are not stored (salted hash only), so sending needs a number supplied for that run |
 | Dashboard page for notice preview and queue | **Not built** (JSON routes only) |
 
-Tests: latest full SQLite suite for this work: **741 passed, 252 skipped**. PostgreSQL 16: 914 passed, 2 skipped in an earlier run before photo intake; not rerun for this change. Mutation check: 57 of 57 mutants caught. Details in [`INTEGRATION_TEST_REPORT.md`](INTEGRATION_TEST_REPORT.md).
+Tests: latest full SQLite suite for this work: **741 passed, 252 skipped**. PostgreSQL 16: 914 passed, 2 skipped in an earlier run before photo intake; not rerun for this change. Mutation check: 57 of 57 mutants caught. Details in [`docs/integration/INTEGRATION_TEST_REPORT.md`](docs/integration/INTEGRATION_TEST_REPORT.md).
 
 ## Configuration
 
@@ -261,7 +261,7 @@ Full documentation: `/docs`.
 - `demo_test_bot/` standalone browser test bot
 - `tests/` automated tests
 - `Privacy policy/` privacy policy and data-deletion pages
-- `PROJECT_REPORT.md` detailed code report
+- `docs/project/PROJECT_REPORT.md` detailed code report
 
 ## Roadmap
 
