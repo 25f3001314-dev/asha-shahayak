@@ -137,8 +137,8 @@ def test_no_log_noise_when_not_requested(tmp_path, caplog):
     assert caplog.text == ""
 
 
-async def test_the_sign_in_page_without_demo_mode_has_no_prefill_and_names_the_fix(tmp_path):
+async def test_the_sign_in_page_without_demo_mode_has_no_prefill_and_has_no_setup_banner(tmp_path):
     settings = make_settings(tmp_path, auth_secret_key="")
     page = await _page(settings)
     assert 'value="' not in page.text.split("<form")[1].split("</form>")[0].replace('value="submit"', "")
-    assert "scripts/run_demo.sh" in page.text
+    assert "run_demo.sh" not in page.text
