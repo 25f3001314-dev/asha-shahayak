@@ -17,8 +17,10 @@ from .auth.routes import router as auth_router
 from .auth.service import AuthService
 from .auth.tokens import auth_is_configured
 from .config import Settings, get_settings
+from .demo_login import log_demo_login_status
 from .connectors.routes import router as payments_router
 from .government_integration.routes import router as integration_router
+from .claims_service.routes import router as claims_router
 from .government_integration.dashboard_routes import router as payment_dashboard_router
 from .government_integration.console_routes import page_router as console_page_router, router as console_router
 from .complaints import ComplaintStore
@@ -109,6 +111,7 @@ async def lifespan(_: FastAPI):
         handler.load()
         app.state.csv_data = handler
     await run_in_threadpool(_prepare_platform, settings)
+    await run_in_threadpool(log_demo_login_status, settings)
     retention_task = None
     if settings.retention_interval_hours > 0:
         retention_task = asyncio.create_task(retention_loop(settings))
@@ -132,6 +135,7 @@ app.include_router(auth_router)
 app.include_router(payments_router)
 app.include_router(integration_router)
 app.include_router(payment_dashboard_router)
+app.include_router(claims_router)
 app.include_router(console_router)
 app.include_router(console_page_router)
 app.include_router(dashboard_router)

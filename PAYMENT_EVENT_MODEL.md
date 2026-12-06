@@ -13,6 +13,8 @@ The canonical record of what a government or bank source reported about a paymen
 | Signature-verified live events (webhook) | Fully implemented and tested with synthetic signed calls. No official source sends them |
 | Official sandbox | None connected. Waiting for government permission |
 | Official production | None connected. Waiting for government permission |
+| Demo journeys (V4, `cli demo-story`) | Synthetic only. Written as mock events, so the database forces them to be unverified and never confirmed, even for the smooth journey |
+| Rejection reason from a source (FAMS, PFMS, bank) | **Not stored.** The ledger keeps the outcome, not why. Views show UNKNOWN for the cause |
 | Official event vocabularies of PFMS, FAMS, eKavach, bank or NPCI | Waiting for technical documentation. Event types here are this platform's own |
 
 ## An event
@@ -53,6 +55,9 @@ reference, PFMS reference, batch reference, period and transaction date. Money i
 * **Corrections are new events.** A correction points at the original; the original stays. The
   timeline shows the original as corrected and uses the correction.
 * **Mock is never evidence.** A mock event is synthetic and unverified whatever the caller passed.
+* **Demo events are never a payment.** The V4 demo story writes only mock events. A claim with only
+  synthetic events shows `SYNTHETIC`, `payment.confirmed` is false, and any real event removes the demo
+  badge (`demo_marker.py`). Stages 1 to 6 of a real claim come from the claim service, not the ledger.
 * **No personal data.** Aadhaar, phone, account, IFSC, PAN, password, secret, token and authorisation
   keys are stripped (recursively) before a payload is stored (`sanitize.py`).
 * **Raw payload.** Encrypted (Fernet) in `integration_raw_payloads` with a `retain_until` date

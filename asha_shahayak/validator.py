@@ -31,7 +31,22 @@ def _fact_values(factset: FactSet, names: Iterable[str]) -> set[int]:
     return values
 
 
+def _validate_lines(reply_text: str, factset: FactSet) -> tuple[bool, list[str]]:
+    """A multi-line reply: each line is checked against the facts registered for that line.
+
+    A line with no registered facts is checked against an empty FactSet, so fixed text (a
+    heading, "ask again") passes only if it carries no amount, date or status wording."""
+    by_line = dict(factset.lines)
+    reasons: list[str] = []
+    for line in (part.strip() for part in reply_text.split("\n")):
+        if line:
+            reasons.extend(validate_reply(line, by_line.get(line, FactSet()))[1])
+    return not reasons, reasons
+
+
 def validate_reply(reply_text: str, factset: FactSet) -> tuple[bool, list[str]]:
+    if factset.lines:
+        return _validate_lines(reply_text, factset)
     reasons: list[str] = []
     amounts = {
         int(match.group(1).replace(",", "").translate(_DIGITS))

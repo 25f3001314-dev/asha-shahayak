@@ -236,7 +236,7 @@ async def test_header_credentials_do_not_need_csrf(client, settings):
 
 
 # --- authorisation ----------------------------------------------------------------------
-@pytest.mark.parametrize("role", [Role.ASHA, Role.ANM, Role.MOIC, Role.BAM, Role.DISTRICT_OFFICER, Role.STATE_OFFICER])
+@pytest.mark.parametrize("role", [Role.ASHA, Role.ANM, Role.BAM, Role.DISTRICT_OFFICER, Role.STATE_OFFICER])
 async def test_roles_without_dashboard_permission_are_forbidden(client, make_user, bearer, role):
     extra = {"asha_id": "ASHA-1"} if role is Role.ASHA else {}
     headers = await bearer(make_user(role, **extra))
@@ -316,3 +316,38 @@ async def test_legacy_token_actions_are_attributed_to_the_shared_credential(clie
     with session_scope(settings) as db:
         event = db.scalar(sa.select(AuditEvent).where(AuditEvent.action == "registry.reset_binding"))
     assert event.actor_label == "legacy_officer_token:officer-token" and event.actor_user_id is None
+
+
+# --- the MOIC Portal name and who may use it -------------------------------------------------
+async def test_login_page_and_dashboard_are_named_the_moic_portal(client, make_user):
+    login = await client.get("/dashboard/login")
+    assert "<title>Sign in - MOIC Portal</title>" in login.text and "<h1>MOIC Portal</h1>" in login.text
+    await sign_in(client, make_user(Role.MOIC))
+    page = await client.get("/dashboard")
+    assert "<title>MOIC Portal</title>" in page.text and "<h1>MOIC Portal</h1>" in page.text
+    assert "Block Officer" not in login.text + page.text and "Block officer" not in login.text + page.text
+
+
+@pytest.mark.parametrize("role", [Role.MOIC, Role.BCPM])
+async def test_moic_and_bcpm_can_sign_in_open_the_portal_payments_and_upload(client, make_user, role):
+    username = make_user(role, state_code="ZZ", district_code="D1", block_code="B1")
+    assert (await sign_in(client, username)).headers["location"] == "/dashboard"
+    assert (await client.get("/dashboard")).status_code == 200
+    assert (await client.get("/dashboard/payments")).status_code == 200
+    token = await csrf_of(client)
+    no_csrf = await client.post("/dashboard/registry", files={"file": ("r.csv", REGISTRY_CSV, "text/csv")})
+    assert no_csrf.status_code == 403
+    ok = await client.post(
+        "/dashboard/status", data={"csrf_token": token}, files={"file": ("s.csv", STATUS_CSV, "text/csv")}
+    )
+    assert ok.status_code < 400, ok.text
+
+
+@pytest.mark.parametrize("role", [Role.ASHA, Role.ANM, Role.BAM, Role.DISTRICT_OFFICER, Role.STATE_OFFICER])
+async def test_other_roles_cannot_upload_through_the_portal_with_a_session(client, make_user, role):
+    extra = {"asha_id": "ASHA-1"} if role is Role.ASHA else {}
+    await sign_in(client, make_user(role, **extra))
+    response = await client.post(
+        "/dashboard/status", data={"csrf_token": "0" * 64}, files={"file": ("s.csv", STATUS_CSV, "text/csv")}
+    )
+    assert response.status_code in (401, 403)

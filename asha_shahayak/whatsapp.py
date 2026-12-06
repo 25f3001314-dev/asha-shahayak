@@ -10,6 +10,7 @@ import unicodedata
 from datetime import date
 from typing import Annotated, Any, Protocol
 from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request
@@ -28,10 +29,23 @@ from .session import QueryMemory, sender_hash
 from .reconciliation import reconcile_saved_text
 from .registry import AshaRegistry
 from .storage import IntakeStore
-from .status import StatusStore
+from .status import STAGE_LABELS, StatusStore, voucher_claim_line
 from .tts import synthesize_hindi
 from .validator import safe_fallback, validate_reply
-from .government_integration.dashboards.voice_status import whatsapp_payment_stage_reply
+from .government_integration.dashboards.voice_status import (
+    whatsapp_payment_stage_reply,
+    whatsapp_statement_reply,
+)
+from .claims_intake.readers import (
+    DocumentReaderError,
+    SUPPORTED_MIME_TYPES,
+    get_document_reader,
+)
+from .claims_intake.service import confirm_latest_photo, process_photo_document
+from .claims_intake.notifications import (
+    deliver_pending_photo_notices,
+    photo_status_answer,
+)
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -42,8 +56,14 @@ class MediaClient(Protocol):
     async def download(self, media_id: str) -> bytes:
         ...
 
+    async def download_document(self, media_id: str) -> tuple[bytes, str]:
+        ...
+
 
 class WhatsAppMediaClient:
+    MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
+    _MEDIA_HOST_SUFFIXES = (".fbcdn.net", ".fbsbx.com")
+
     def __init__(self, access_token: str, graph_version: str) -> None:
         self.access_token = access_token
         self.graph_version = graph_version
@@ -59,6 +79,65 @@ class WhatsAppMediaClient:
             audio = await client.get(media.json()["url"], headers=headers)
             audio.raise_for_status()
             return audio.content
+
+    async def download_document(self, media_id: str) -> tuple[bytes, str]:
+        headers = {"Authorization": f"Bearer {self.access_token}"}
+        async with httpx.AsyncClient(timeout=30) as client:
+            metadata_response = await client.get(
+                f"https://graph.facebook.com/{self.graph_version}/{media_id}",
+                headers=headers,
+            )
+            metadata_response.raise_for_status()
+            metadata = metadata_response.json()
+            if not isinstance(metadata, dict):
+                raise ValueError("Meta media metadata is invalid")
+            mime_type = str(metadata.get("mime_type", "")).split(";", 1)[0].strip().lower()
+            media_url = metadata.get("url")
+            try:
+                file_size = int(metadata.get("file_size", 0))
+            except (TypeError, ValueError) as error:
+                raise ValueError("Meta media metadata is invalid") from error
+            if mime_type not in SUPPORTED_MIME_TYPES:
+                raise ValueError("unsupported document type")
+            if not isinstance(media_url, str) or not media_url:
+                raise ValueError("Meta media URL is missing")
+            if file_size <= 0 or file_size > self.MAX_DOCUMENT_BYTES:
+                raise ValueError("document is empty or exceeds the 10 MiB limit")
+            parsed_url = urlparse(media_url)
+            host = (parsed_url.hostname or "").casefold()
+            if parsed_url.scheme != "https" or not any(
+                host.endswith(suffix) for suffix in self._MEDIA_HOST_SUFFIXES
+            ):
+                raise ValueError("Meta returned an untrusted media URL")
+            chunks: list[bytes] = []
+            total = 0
+            async with client.stream("GET", media_url, headers=headers) as response:
+                response.raise_for_status()
+                response_type = response.headers.get("content-type", "").split(";", 1)[0].lower()
+                if response_type and response_type != mime_type:
+                    raise ValueError("document content type does not match Meta metadata")
+                async for chunk in response.aiter_bytes():
+                    total += len(chunk)
+                    if total > self.MAX_DOCUMENT_BYTES:
+                        raise ValueError("document exceeds the 10 MiB limit")
+                    chunks.append(chunk)
+            content = b"".join(chunks)
+            if not content:
+                raise ValueError("document is empty")
+            actual_type = _sniff_document_mime(content)
+            if actual_type != mime_type:
+                raise ValueError("document bytes do not match the declared content type")
+            return content, mime_type
+
+
+def _sniff_document_mime(content: bytes) -> str | None:
+    if content.startswith(b"%PDF-"):
+        return "application/pdf"
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if content.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    return None
 
 
 def whatsapp_is_configured(settings: Settings) -> bool:
@@ -142,16 +221,15 @@ async def send_reply(
         )
         await client.send_text(to, text)
     except AudioTooShortError:
-        reply = "आवाज़ बहुत छोटी थी। कृपया कम से कम 2 सेकंड बोलकर दोबारा भेजें।"
-        facts = FactSet()
-        failed = False
+        return False
     except Exception as error:
         response = getattr(error, "response", None)
         detail = response.text[:300] if response is not None else ""
         logger.warning("WhatsApp reply failed: %s %s", type(error).__name__, detail)
-        return
+        return False
     if ok:
         await _send_voice(client, to, text)
+    return ok
 
 
 async def _send_voice(client: Any, to: str, text: str) -> None:
@@ -225,12 +303,10 @@ def build_reply(result: dict, receipt_id: str) -> str:
                 f"स्थिति की तारीख: {status.get('stage_date') or 'तारीख नहीं दी गई'}।"
             )
         else:
-            labels = {
-                "anm_pending": "ANM voucher pending",
-                "moic_pending": "MOIC approval pending",
-                "bam_pending": "BAM payment pending",
-            }
-            lines.append(f"ब्लॉक रिकॉर्ड में स्थिति: {labels[stage]}।")
+            lines.append(f"ब्लॉक रिकॉर्ड में स्थिति: {STAGE_LABELS[stage]}।")
+            voucher_line = voucher_claim_line(status)
+            if voucher_line:
+                lines.append(voucher_line)
             lines.append(
                 "सामान्य चक्र के अनुसार, पक्का नहीं: 20 तारीख ANM voucher, "
                 "28 तारीख MOIC approval, अगले महीने की 5 तारीख BAM payment।"
@@ -353,7 +429,7 @@ def _confirmation_context(
         return decided_reply(decision.get("state", "")), FactSet()
     if value:
         return (
-            "आपकी शिकायत सहेज दी गई है और ब्लॉक अधिकारी के डैशबोर्ड पर दिखाई देगी।",
+            "आपकी शिकायत सहेज दी गई है और MOIC पोर्टल पर दिखाई देगी।",
             FactSet(),
         )
     return "ठीक है, शिकायत दर्ज नहीं की गई।", FactSet()
@@ -382,6 +458,14 @@ def reply_context_for_text(
                 return REGISTRATION_REJECTED, FactSet()
             return f"आपका registration हो गया, ASHA ID: {requested_id}।", FactSet()
     if sender:
+        photo_confirmation = confirm_latest_photo(
+            text, sender, settings, confirmation_value(text)
+        )
+        if photo_confirmation is not None:
+            return photo_confirmation, FactSet()
+        photo_answer = photo_status_answer(text, sender, settings)
+        if photo_answer is not None:
+            return photo_answer
         confirmation = _confirmation_context(text, settings, sender)
         if confirmation is not None:
             return confirmation
@@ -392,6 +476,10 @@ def reply_context_for_text(
             re.escape(spoken_name), head, normalized_text, flags=re.IGNORECASE
         )
     claim = extract_claim(normalized_text)
+    if claim.activity is None and classify_intent(text) == "payment_statement":
+        # One Hindi line per month, same binding rule: demo or unbound senders get NOT_SHOWN.
+        verified_asha_id = resolved_asha_id if registration_active and demo_asha_id is None else None
+        return whatsapp_statement_reply(text, settings, verified_asha_id, receipt_id)
     if claim.activity is None and classify_intent(text) == "payment_stage":
         # Answered from payment ledger events only, and only for an ASHA the registry bound to
         # this phone. The demo/pre-resolved ID is not a verified binding, so it gets no records.
@@ -472,6 +560,24 @@ def reply_for_text(
     )[0]
 
 
+async def _deliver_queued_notices(settings: Settings, to: str) -> None:
+    """Queued delay alerts and officer notices for this ASHA go out right after her own message.
+
+    Her number is known now (she just wrote) and the 24-hour window is open; the registry keeps
+    only a hash, so this is the one place a number is available without being stored."""
+    import os
+    from .notices import NoticeStore, send_pending
+    if not to or os.environ.get("WA_REPLY") != "1" or not settings.session_salt:
+        return
+    try:
+        await deliver_pending_photo_notices(settings, to)
+        asha_id = AshaRegistry(settings.database_path, settings.session_salt).resolve_sender(to)
+        if asha_id and NoticeStore(settings.database_path).pending(asha_id):
+            await send_pending(settings, {asha_id: to})
+    except Exception as error:
+        logger.warning("queued notice delivery failed: %s", type(error).__name__)
+
+
 async def _process_message(
     message: dict[str, Any],
     payload: dict[str, Any],
@@ -483,6 +589,8 @@ async def _process_message(
     message_id = message.get("id")
     if not message_id:
         return
+    if message.get("type") in {"image", "document"}:
+        return await process_photo_document(message, settings, media_client, receipt_id)
     if message.get("type") == "text":
         text = message.get("text", {}).get("body", "")
         to = message.get("from", "")
@@ -495,6 +603,7 @@ async def _process_message(
             facts = FactSet()
             failed = True
         await send_reply(settings, to, reply, facts, receipt_id)
+        await _deliver_queued_notices(settings, to)
         if failed:
             return False
         return
@@ -516,6 +625,7 @@ async def _process_message(
             facts = FactSet()
             failed = True
         await send_reply(settings, to, reply, facts, receipt_id)
+        await _deliver_queued_notices(settings, to)
         if failed:
             return False
         return

@@ -1,6 +1,95 @@
 {
   "components": {
     "schemas": {
+      "ActivityIn": {
+        "properties": {
+          "activity_date": {
+            "format": "date",
+            "title": "Activity Date",
+            "type": "string"
+          },
+          "activity_type": {
+            "maxLength": 32,
+            "title": "Activity Type",
+            "type": "string"
+          },
+          "asha_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asha Id"
+          },
+          "beneficiary_ref": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beneficiary Ref"
+          },
+          "external_ref": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref"
+          },
+          "quantity": {
+            "default": 1,
+            "maximum": 50000.0,
+            "minimum": 1.0,
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "activity_type",
+          "activity_date"
+        ],
+        "title": "ActivityIn",
+        "type": "object"
+      },
+      "BuildIn": {
+        "properties": {
+          "asha_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asha Id"
+          },
+          "period": {
+            "maxLength": 7,
+            "title": "Period",
+            "type": "string"
+          }
+        },
+        "required": [
+          "period"
+        ],
+        "title": "BuildIn",
+        "type": "object"
+      },
       "CertificateBody": {
         "properties": {
           "name": {
@@ -257,6 +346,73 @@
           "reason"
         ],
         "title": "DeadLetterAction",
+        "type": "object"
+      },
+      "DecisionIn": {
+        "properties": {
+          "amount_rupees": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Rupees"
+          },
+          "decision": {
+            "enum": [
+              "advance",
+              "reject",
+              "return"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "remarks": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remarks"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "title": "DecisionIn",
         "type": "object"
       },
       "DisableBody": {
@@ -558,6 +714,24 @@
           "refresh_token"
         ],
         "title": "RefreshRequest",
+        "type": "object"
+      },
+      "ResubmitIn": {
+        "properties": {
+          "remarks": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remarks"
+          }
+        },
+        "title": "ResubmitIn",
         "type": "object"
       },
       "ReviewDecision": {
@@ -1298,6 +1472,367 @@
         "summary": "Refresh",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/claims/activities": {
+      "post": {
+        "operationId": "record_activity_api_v1_claims_activities_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivityIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Record Activity Api V1 Claims Activities Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Activity",
+        "tags": [
+          "claims"
+        ]
+      }
+    },
+    "/api/v1/claims/build": {
+      "post": {
+        "operationId": "build_claim_api_v1_claims_build_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuildIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Build Claim Api V1 Claims Build Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Build Claim",
+        "tags": [
+          "claims"
+        ]
+      }
+    },
+    "/api/v1/claims/{claim_id}/anm": {
+      "post": {
+        "operationId": "claim_anm_decision_api_v1_claims__claim_id__anm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Claim Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Claim Anm Decision Api V1 Claims  Claim Id  Anm Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Claim Anm Decision",
+        "tags": [
+          "claims"
+        ]
+      }
+    },
+    "/api/v1/claims/{claim_id}/bam": {
+      "post": {
+        "operationId": "claim_bam_decision_api_v1_claims__claim_id__bam_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Claim Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Claim Bam Decision Api V1 Claims  Claim Id  Bam Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Claim Bam Decision",
+        "tags": [
+          "claims"
+        ]
+      }
+    },
+    "/api/v1/claims/{claim_id}/bcpm": {
+      "post": {
+        "operationId": "claim_bcpm_decision_api_v1_claims__claim_id__bcpm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Claim Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Claim Bcpm Decision Api V1 Claims  Claim Id  Bcpm Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Claim Bcpm Decision",
+        "tags": [
+          "claims"
+        ]
+      }
+    },
+    "/api/v1/claims/{claim_id}/moic": {
+      "post": {
+        "operationId": "claim_moic_decision_api_v1_claims__claim_id__moic_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Claim Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Claim Moic Decision Api V1 Claims  Claim Id  Moic Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Claim Moic Decision",
+        "tags": [
+          "claims"
+        ]
+      }
+    },
+    "/api/v1/claims/{claim_id}/resubmit": {
+      "post": {
+        "operationId": "resubmit_claim_api_v1_claims__claim_id__resubmit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Claim Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResubmitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Resubmit Claim Api V1 Claims  Claim Id  Resubmit Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resubmit Claim",
+        "tags": [
+          "claims"
         ]
       }
     },
@@ -2530,6 +3065,29 @@
         ]
       }
     },
+    "/api/v1/tracking/stuck": {
+      "get": {
+        "operationId": "tracking_stuck_api_v1_tracking_stuck_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Tracking Stuck Api V1 Tracking Stuck Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Tracking Stuck",
+        "tags": [
+          "payment-transparency"
+        ]
+      }
+    },
     "/api/v1/worker/dashboard": {
       "get": {
         "operationId": "worker_dashboard_api_v1_worker_dashboard_get",
@@ -2805,6 +3363,57 @@
         "summary": "Logout"
       }
     },
+    "/dashboard/notices/csv/preview": {
+      "post": {
+        "description": "Count and sample of the Hindi notices an officer CSV would produce. Stores and sends nothing.",
+        "operationId": "notices_csv_preview_dashboard_notices_csv_preview_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Notices Csv Preview"
+      }
+    },
+    "/dashboard/notices/csv/queue": {
+      "post": {
+        "description": "Queue the notices (needs form field confirm=yes). Queued notices go out only on an explicit send.",
+        "operationId": "notices_csv_queue_dashboard_notices_csv_queue_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Notices Csv Queue"
+      }
+    },
+    "/dashboard/notices/delay-alerts": {
+      "post": {
+        "description": "Delay alerts for registry-bound ASHAs. Preview by default; form field confirm=yes queues them.",
+        "operationId": "notices_delay_alerts_dashboard_notices_delay_alerts_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Notices Delay Alerts"
+      }
+    },
     "/dashboard/payments": {
       "get": {
         "operationId": "payments_page_dashboard_payments_get",
@@ -2821,7 +3430,8 @@
                     "bcpm",
                     "moic",
                     "bam",
-                    "region"
+                    "region",
+                    "stuck"
                   ],
                   "type": "string"
                 },
@@ -2923,6 +3533,109 @@
           }
         },
         "summary": "Payments Grievance",
+        "tags": [
+          "payment-transparency"
+        ]
+      }
+    },
+    "/dashboard/photo-claims": {
+      "get": {
+        "operationId": "photo_claim_review_page_dashboard_photo_claims_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Photo Claim Review Page",
+        "tags": [
+          "payment-transparency"
+        ]
+      }
+    },
+    "/dashboard/photo-claims/{claim_id}/decision": {
+      "post": {
+        "operationId": "decide_photo_claim_dashboard_photo_claims__claim_id__decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Claim Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Photo Claim",
+        "tags": [
+          "payment-transparency"
+        ]
+      }
+    },
+    "/dashboard/photo-claims/{intake_id}/document": {
+      "get": {
+        "operationId": "photo_claim_document_dashboard_photo_claims__intake_id__document_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "intake_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Intake Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Photo Claim Document",
         "tags": [
           "payment-transparency"
         ]

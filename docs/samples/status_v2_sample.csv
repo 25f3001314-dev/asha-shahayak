@@ -1,0 +1,8 @@
+asha_id,month,head,units,claimed_amount,approved_amount,stage,stage_date,remark
+DEMO-ASHA-001,november,A12,5,1000,1000,paid,2026-11-28,
+DEMO-ASHA-001,november,A5,3,300,300,bam_pending,2026-11-25,
+DEMO-ASHA-002,november,A5,3,350,300,moic_pending,2026-11-22,
+DEMO-ASHA-003,november,A40,10,500,500,bcpm_pending,2026-11-20,
+DEMO-ASHA-003,november,vaccination,,300,300,paid,2026-11-27,
+DEMO-ASHA-004,november,A12,6,1200,0,returned,2026-11-24,रजिस्टर में संख्या 4 दिखती है इसलिए फ़ोटो दोबारा भेजें
+DEMO-ASHA-005,november,A5,2,200,0,rejected,2026-11-26,यह गतिविधि इस महीने पहले ही शामिल है

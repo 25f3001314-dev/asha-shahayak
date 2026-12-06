@@ -30,6 +30,9 @@ class Settings(BaseSettings):
         SecretStr(""), validation_alias=AliasChoices("ASHA_INTEGRATION_HASH_KEY")
     )
     integration_payload_retention_days: int = 90
+    # Days at one stage after which a claim is listed as stuck, per stage code (anm, bcpm, moic, bam,
+    # fams, pfms, bank, reconciliation, asha). Missing codes use the defaults in dashboards/stuck_payments.py.
+    stuck_after_days: dict[str, int] = Field(default_factory=dict)
     # Calls per minute per caller address on the webhook, import and console endpoints (0 = off).
     # In-process only: see government_integration/rate_limit.py.
     integration_rate_limit_per_minute: int = 120
@@ -62,6 +65,14 @@ class Settings(BaseSettings):
     )
     sarvam_api_key: str = ""
     sarvam_api_url: str = "https://api.sarvam.ai/speech-to-text"
+    document_reader: str = "sarvam"
+    gemini_api_key: SecretStr = SecretStr("")
+    document_reader_timeout_seconds: int = 90
+    document_reader_poll_interval_seconds: float = 2
+    asha_demo_mode: bool = Field(
+        False, validation_alias=AliasChoices("ASHA_DEMO_MODE")
+    )
+    photo_intake_retention_days: int = 30
     session_salt: str = Field(
         "",
         validation_alias=AliasChoices("ASHA_SESSION_SALT", "SESSION_SALT"),
@@ -90,6 +101,11 @@ class Settings(BaseSettings):
     # The chat demo (/chat, /api/text, /api/voice, /api/health) is off unless enabled,
     # and even then every call needs a signed-in user with the chat permission.
     demo_enabled: bool = False
+    # Opt-in sign-in prefill for a demo. Used only when demo_enabled is true AND the named user
+    # exists as an active account in the demo state ZZ (see demo_login.py). Never set these on
+    # a real deployment.
+    demo_login_username: str = ""
+    demo_login_password: SecretStr = SecretStr("")
     bootstrap_admin_username: str = ""
     bootstrap_admin_password: SecretStr = SecretStr("")
 

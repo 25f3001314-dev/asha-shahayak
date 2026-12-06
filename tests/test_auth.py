@@ -286,14 +286,18 @@ def test_login_outcomes_are_audited_without_secrets(settings, make_user):
 EXPECTED = {
     Role.ASHA: {
         Permission.AUTH_SELF, Permission.CHAT_USE, Permission.WORKER_PAYMENTS_VIEW,
-        Permission.WORKER_GRIEVANCE_RAISE,
+        Permission.WORKER_GRIEVANCE_RAISE, Permission.CLAIMS_RECORD,
     },
-    Role.ANM: {Permission.AUTH_SELF, Permission.TRACKING_ANM},
-    Role.MOIC: {Permission.AUTH_SELF, Permission.TRACKING_MOIC},
+    Role.ANM: {Permission.AUTH_SELF, Permission.TRACKING_ANM, Permission.CLAIMS_VERIFY},
+    Role.MOIC: {
+        Permission.AUTH_SELF, Permission.DASHBOARD_VIEW, Permission.DASHBOARD_UPLOAD,
+        Permission.DASHBOARD_REGISTRY_RESET, Permission.DASHBOARD_REVIEW_COMPLAINTS,
+        Permission.TRACKING_MOIC, Permission.CLAIMS_APPROVE,
+    },
     Role.BAM: {
         Permission.AUTH_SELF, Permission.PAYMENTS_IMPORT, Permission.PAYMENTS_ATTEST,
         Permission.LEDGER_READ, Permission.RECONCILE_VIEW, Permission.RECONCILE_RUN,
-        Permission.RECONCILE_RESOLVE, Permission.TRACKING_BAM,
+        Permission.RECONCILE_RESOLVE, Permission.TRACKING_BAM, Permission.CLAIMS_PROCESS,
     },
     Role.DISTRICT_OFFICER: {
         Permission.AUTH_SELF, Permission.LEDGER_READ, Permission.RECONCILE_VIEW, Permission.TRACKING_REGION,

@@ -1,9 +1,51 @@
 import csv
 import io
+import re
 import sqlite3
+from datetime import date
 from pathlib import Path
 
 from .extraction import MONTHS
+
+
+#: How each block-record stage is said to an ASHA (used by the reply, the statement and the notices).
+STAGE_LABELS = {
+    "anm_pending": "ANM voucher pending",
+    "moic_pending": "MOIC approval pending",
+    "bam_pending": "BAM payment pending",
+}
+
+
+#: Header of the voucher-shaped CSV (one row = one printed voucher line of one ASHA for one month).
+VOUCHER_HEADER = (
+    "asha_id,month,voucher_line,activity,count,rate_rupees,amount_rupees,stage,stage_date"
+)
+VOUCHER_SOURCE = "voucher"
+#: A voucher is a claim. It has no approved or paid amount, so "paid" is not accepted here.
+VOUCHER_STAGES = ("anm_pending", "moic_pending", "bam_pending")
+_WHOLE_NUMBER = re.compile(r"[0-9]{1,9}")
+VOUCHER_NOTE_HI = (
+    "यह राशि वाउचर पर दावा की गई है, मंज़ूर या भुगतान की गई नहीं। "
+    "रेट वाउचर से लिया गया है, प्लेटफ़ॉर्म ने जाँचा नहीं।"
+)
+
+
+def voucher_claim_line(row: dict) -> str | None:
+    """Hindi sentence for a voucher-sourced row (None for any other row). It names the claimed
+    amount only as a claim, so a reply can never read it as approved or paid."""
+    if row.get("source") != VOUCHER_SOURCE or row.get("claimed_amount") is None:
+        return None
+    return f"वाउचर पर दावा: ₹{row['claimed_amount']}। {VOUCHER_NOTE_HI}"
+
+
+def _whole(value: str | None, name: str, line_number: int, *, minimum: int) -> int:
+    text = (value or "").strip()
+    if not _WHOLE_NUMBER.fullmatch(text):
+        raise ValueError(f"{name} must be a whole number on row {line_number}")
+    number = int(text)
+    if number < minimum:
+        raise ValueError(f"{name} must be at least {minimum} on row {line_number}")
+    return number
 
 
 class StatusStore:
@@ -42,6 +84,11 @@ class StatusStore:
                 "approved_amount": "INTEGER",
                 "stage": "TEXT",
                 "stage_date": "TEXT",
+                # Voucher-shaped rows (additive; older rows keep NULL here).
+                "source": "TEXT",
+                "voucher_line": "TEXT",
+                "unit_count": "INTEGER",
+                "rate_rupees": "INTEGER",
             }
             for name, definition in migrations.items():
                 if name not in columns:
@@ -110,22 +157,27 @@ class StatusStore:
                 ))
                 self._pending_aliases = getattr(self, "_pending_aliases", [])
                 self._pending_aliases.append((row["head"].strip(), row["head"].strip()))
+        elif fields == set(VOUCHER_HEADER.split(",")):
+            rows = self._voucher_rows(reader)
+            self._pending_aliases = [(row[2], row[2]) for row in rows]
         else:
             raise ValueError(
                 (
                     "CSV columns must be: activity, month, status, amount; or "
                     "asha_id, month, head, claimed_amount, approved_amount, "
-                    "stage, stage_date"
+                    "stage, stage_date; or the voucher format: " + VOUCHER_HEADER
                 )
             )
+        rows = [tuple(row) + (None,) * (11 - len(row)) for row in rows]
         with self._connect() as db:
             if replace:
                 db.execute("DELETE FROM officer_status")
                 db.execute("DELETE FROM head_aliases")
             db.executemany(
                 "INSERT INTO officer_status "
-                "(asha_id, month, head, claimed_amount, approved_amount, stage, stage_date) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "(asha_id, month, head, claimed_amount, approved_amount, stage, stage_date, "
+                "source, voucher_line, unit_count, rate_rupees) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 rows,
             )
             db.executemany(
@@ -135,18 +187,81 @@ class StatusStore:
             self._pending_aliases = []
         return len(rows)
 
+    def _voucher_rows(self, reader: csv.DictReader) -> list[tuple]:
+        """Rows of the voucher format. The amount is what the voucher CLAIMS (count x rate),
+        never an approved or paid amount; approved_amount is stored as 0 and read back as None."""
+        rows: list[tuple] = []
+        seen: set[tuple[str, str, str]] = set()
+        for line_number, row in enumerate(reader, 2):
+            if None in row:
+                raise ValueError(f"too many columns on row {line_number}")
+            asha_id = (row.get("asha_id") or "").strip().upper()
+            if not asha_id:
+                raise ValueError(f"asha_id is required on row {line_number}")
+            month = (row.get("month") or "").strip().lower()
+            if month not in MONTHS:
+                raise ValueError(f"invalid month on row {line_number}: {month}")
+            line = (row.get("voucher_line") or "").strip()
+            if not line or len(line) > 20:
+                raise ValueError(f"voucher_line is required (up to 20 characters) on row {line_number}")
+            activity = (row.get("activity") or "").strip()
+            if not activity or len(activity) > 300:
+                raise ValueError(f"activity is required (up to 300 characters) on row {line_number}")
+            count = _whole(row.get("count"), "count", line_number, minimum=1)
+            rate = _whole(row.get("rate_rupees"), "rate_rupees", line_number, minimum=1)
+            amount = count * rate
+            given = (row.get("amount_rupees") or "").strip()
+            if given and _whole(given, "amount_rupees", line_number, minimum=0) != amount:
+                raise ValueError(
+                    f"amount_rupees {given} does not equal count x rate_rupees "
+                    f"({count} x {rate} = {amount}) on row {line_number}"
+                )
+            stage = (row.get("stage") or "").strip().lower()
+            if stage not in VOUCHER_STAGES:
+                raise ValueError(
+                    f"unknown stage on row {line_number}: {stage} "
+                    f"(voucher rows allow {', '.join(VOUCHER_STAGES)})"
+                )
+            stage_date = (row.get("stage_date") or "").strip() or None
+            if stage_date:
+                try:
+                    date.fromisoformat(stage_date)
+                except ValueError as error:
+                    raise ValueError(f"stage_date must be YYYY-MM-DD on row {line_number}") from error
+            key = (asha_id, month, line)
+            if key in seen:
+                raise ValueError(f"voucher_line {line} is repeated for the same ASHA and month on row {line_number}")
+            seen.add(key)
+            rows.append((asha_id, month, activity, amount, 0, stage, stage_date,
+                         VOUCHER_SOURCE, line, count, rate))
+        return rows
+
+    @staticmethod
+    def _present(row: sqlite3.Row) -> dict:
+        """Older rows come back exactly as before; voucher rows add their own fields and have no
+        approved amount (None), so nothing downstream can read the claim as an approval."""
+        data = dict(row)
+        if data.get("source") != VOUCHER_SOURCE:
+            for name in ("source", "voucher_line", "unit_count", "rate_rupees"):
+                data.pop(name, None)
+        else:
+            data["approved_amount"] = None
+        return data
+
     def all(self) -> list[dict]:
         with self._connect() as db:
-            return [dict(row) for row in db.execute(
+            return [self._present(row) for row in db.execute(
                 "SELECT asha_id, month, head, claimed_amount, approved_amount, "
-                "stage, stage_date FROM officer_status ORDER BY id"
+                "stage, stage_date, source, voucher_line, unit_count, rate_rupees "
+                "FROM officer_status ORDER BY id"
             ).fetchall()]
 
     def for_asha(self, asha_id: str) -> list[dict]:
         with self._connect() as db:
-            return [dict(row) for row in db.execute(
+            return [self._present(row) for row in db.execute(
                 "SELECT asha_id, month, head, claimed_amount, approved_amount, "
-                "stage, stage_date FROM officer_status WHERE asha_id = ? "
+                "stage, stage_date, source, voucher_line, unit_count, rate_rupees "
+                "FROM officer_status WHERE asha_id = ? "
                 "ORDER BY id DESC",
                 (asha_id.upper(),),
             ).fetchall()]
@@ -193,8 +308,9 @@ class StatusStore:
         with self._connect() as db:
             row = db.execute(
                 "SELECT asha_id, month, head, claimed_amount, approved_amount, "
-                "stage, stage_date FROM officer_status "
+                "stage, stage_date, source, voucher_line, unit_count, rate_rupees "
+                "FROM officer_status "
                 "WHERE head = ? AND month = ? AND asha_id = ? ORDER BY id DESC LIMIT 1",
                 (head, month, asha_id),
             ).fetchone()
-        return dict(row) if row else None
+        return self._present(row) if row else None

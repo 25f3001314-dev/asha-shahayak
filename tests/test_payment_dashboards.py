@@ -442,7 +442,8 @@ def test_voice_answer_never_presents_synthetic_data_as_a_stage_or_payment(world)
     event(world, claim, "SYN-1", "payment_success", mode=SourceMode.MOCK, verification=VerificationResult.UNVERIFIED, amount=1000)
     db.commit()
     reply, facts = payment_stage_reply(db, world["a"], HINDI_QUERY, now=datetime(2025, 4, 3, tzinfo=timezone.utc))
-    assert "डेमो (नकली)" in reply and "चरण 10" not in reply and "₹" not in reply
+    assert "डेमो डेटा" in reply and "यह डेमो है, उदाहरण के लिए बनाया गया" in reply and "नकली" not in reply
+    assert "भुगतान चरण" not in reply and "₹" not in reply and "पुष्टि नहीं है" in reply
     assert facts.get("payment_status").state is EvidenceState.UNKNOWN
 
 
@@ -522,7 +523,7 @@ async def test_the_page_grievance_form_needs_csrf_and_records_the_link(api, asha
 async def test_an_officer_page_is_read_only_and_labelled(api, db_settings, world):
     name = new_user(db_settings, Role.MOIC, state_code="UP", block_code="B2")
     login = await api.post("/dashboard/login", data={"username": name, "password": TEST_PASSWORD})
-    assert login.headers["location"] == "/dashboard/payments"
+    assert login.headers["location"] == "/dashboard"  # the MOIC Portal is the MOIC landing page
     page = await api.get("/dashboard/payments")
     assert page.status_code == 200 and "CLM-B" in page.text and "cannot approve, reject or pay" in page.text
     assert "Submit grievance" not in page.text and "Raise a grievance" not in page.text

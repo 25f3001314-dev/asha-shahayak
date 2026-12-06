@@ -16,7 +16,7 @@
 
 ASHA Sahayak is a functional hackathon prototype, not yet a production government payment platform. Its strongest existing capability is a cautious, voice-first transparency flow:
 
-1. A block officer uploads an ASHA registry and payment-status CSV.
+1. A MOIC (or BCPM) officer uploads an ASHA registry and payment-status CSV.
 2. An ASHA sends a text or voice message through WhatsApp or the browser demo.
 3. Deterministic rules extract a small set of activities, dates, counts, and reported amounts.
 4. The application compares the report with an explicitly sample-only rate card and the uploaded block record.

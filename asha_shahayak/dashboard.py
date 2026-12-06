@@ -1,10 +1,11 @@
 import logging
 import tempfile
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData
@@ -19,8 +20,11 @@ from .auth.tokens import AuthError, AuthNotConfigured, auth_is_configured, csrf_
 from .complaints import ComplaintStore
 from .config import Settings, get_settings
 from .db.engine import session_scope
+from .demo_login import demo_login_prefill
 from .db.enums import Role, SessionKind
 from .ledger import Ledger
+from .notices import NoticeStore, csv_notices, delay_alerts, queue_notices
+from .notices import preview as notice_preview
 from .registry import AshaRegistry
 from .status import StatusStore
 
@@ -31,9 +35,9 @@ router = APIRouter()
 NO_STORE = {"Cache-Control": "no-store, max-age=0"}
 REASON_CODES = ("missing_payment", "wrong_amount", "wrong_activity", "wrong_month", "other")
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
-# Roles that have no block-officer dashboard but do have a payment tracking page.
+# Roles that have no MOIC Portal (dashboard) access but do have a payment tracking page.
 PAYMENT_PAGE_ROLES = frozenset(
-    {Role.ASHA, Role.ANM, Role.MOIC, Role.BAM, Role.DISTRICT_OFFICER, Role.STATE_OFFICER}
+    {Role.ASHA, Role.ANM, Role.BAM, Role.DISTRICT_OFFICER, Role.STATE_OFFICER}
 )
 
 # Every state-changing route accepts the dashboard session cookie (with CSRF) or the
@@ -56,15 +60,9 @@ def render(
 def system_warnings(settings: Settings, principal: Principal | None = None) -> list[str]:
     warnings = []
     if not settings.session_salt:
-        warnings.append(
-            "ASHA_SESSION_SALT is not set on the server, so the ASHA registry CSV "
-            "cannot be uploaded and complaint confirmation is disabled."
-        )
+        warnings.append("ASHA_SESSION_SALT is not set, so registry upload is off. Start with scripts/run_demo.sh.")
     if principal is not None and principal.auth_method == "legacy_officer_token":
-        warnings.append(
-            "This request used the shared officer token, which identifies no person. "
-            "Create user accounts and turn the shared token off."
-        )
+        warnings.append("This request used the shared officer token. Switch to user accounts.")
     return warnings
 
 
@@ -75,22 +73,29 @@ def page_data(settings: Settings, principal: Principal) -> dict:
     registry_ids = AshaRegistry(
         settings.database_path, settings.session_salt
     ).ids()
-    status_by_asha = {row["asha_id"]: row for row in statuses if row["asha_id"]}
+    rows_by_asha: dict[str, list[dict]] = {}
+    for row in statuses:
+        if row["asha_id"]:
+            rows_by_asha.setdefault(row["asha_id"], []).append(row)
     merged_rows = []
-    for asha_id in sorted(registry_ids | set(status_by_asha)):
-        row = status_by_asha.get(asha_id, {})
-        merged_rows.append(
-            {
-                "asha_id": asha_id,
-                "registered": asha_id in registry_ids,
-                "month": row.get("month", ""),
-                "head": row.get("head", ""),
-                "claimed_amount": row.get("claimed_amount", ""),
-                "approved_amount": row.get("approved_amount", ""),
-                "stage": row.get("stage", ""),
-                "stage_date": row.get("stage_date", ""),
-            }
-        )
+    for asha_id in sorted(registry_ids | set(rows_by_asha)):
+        # Every status row of the ASHA is listed (a voucher has many lines per month).
+        for row in rows_by_asha.get(asha_id) or [{}]:
+            merged_rows.append(
+                {
+                    "asha_id": asha_id,
+                    "registered": asha_id in registry_ids,
+                    "month": row.get("month", ""),
+                    "head": row.get("head", ""),
+                    "claimed_amount": row.get("claimed_amount", ""),
+                    "approved_amount": row.get("approved_amount", ""),
+                    "source": row.get("source", ""),
+                    "rate_rupees": row.get("rate_rupees", ""),
+                    "unit_count": row.get("unit_count", ""),
+                    "stage": row.get("stage", ""),
+                    "stage_date": row.get("stage_date", ""),
+                }
+            )
     uses_cookie = principal.auth_method == "cookie" and principal.session_id is not None
     return {
         # Only cookie sessions need (and get) a CSRF token; header credentials aren't
@@ -170,6 +175,8 @@ def _login_context(settings: Settings, message: str | None = None) -> dict:
     return {
         "message": message,
         "auth_ready": auth_is_configured(settings),
+        # Only ever set for an opted-in ZZ demo account (see demo_login.py).
+        "prefill": demo_login_prefill(settings),
     }
 
 
@@ -197,7 +204,7 @@ async def login_submit(
     except AuthNotConfigured:
         return render(
             request,
-            _login_context(settings, "Error: sign-in is not configured on this server."),
+            _login_context(settings, "Error: sign-in is not configured. Run bash scripts/run_demo.sh."),
             "login.html",
             status_code=503,
         )
@@ -209,7 +216,7 @@ async def login_submit(
             "login.html",
             status_code=401,
         )
-    landing = "/dashboard/payments" if Role(pair.user.role) in PAYMENT_PAGE_ROLES else "/dashboard"
+    landing = "/dashboard/payments" if Role(pair.user.role) in PAYMENT_PAGE_ROLES else "/dashboard/photo-claims"
     response = RedirectResponse(landing, status_code=303)
     response.headers.update(NO_STORE)
     response.set_cookie(
@@ -294,6 +301,63 @@ async def upload_status(
         data["message"] = f"CSV error: {error}"
     await audit(settings, principal, "upload.status", resource_type="status_csv", detail=outcome)
     return render(request, data)
+
+
+async def _csv_notice_plan(request: Request, settings: Settings, principal: Principal):
+    content = await read_upload(await read_form(request), "file")
+    try:
+        return await run_in_threadpool(partial(csv_notices, settings, content, principal=principal))
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=f"CSV error: {error}") from error
+
+
+async def notices_csv_preview(
+    request: Request,
+    principal: Annotated[Principal, Depends(_guard(Permission.DASHBOARD_UPLOAD))],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> JSONResponse:
+    """Count and sample of the Hindi notices an officer CSV would produce. Stores and sends nothing."""
+    notices, skipped, rows = await _csv_notice_plan(request, settings, principal)
+    result = {"rows": rows, **notice_preview(notices, skipped, NoticeStore(settings.database_path))}
+    await audit(settings, principal, "notices.csv_preview", resource_type="status_csv", detail={"rows": rows})
+    return JSONResponse(result, headers=NO_STORE)
+
+
+async def notices_csv_queue(
+    request: Request,
+    principal: Annotated[Principal, Depends(_guard(Permission.DASHBOARD_UPLOAD))],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> JSONResponse:
+    """Queue the notices (needs form field confirm=yes). Queued notices go out only on an explicit send."""
+    form = await read_form(request)
+    if form.get("confirm") != "yes":
+        raise HTTPException(status_code=400, detail="preview first, then repeat with confirm=yes")
+    content = await read_upload(form, "file")
+    try:
+        notices, skipped, rows = await run_in_threadpool(partial(csv_notices, settings, content, principal=principal))
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=f"CSV error: {error}") from error
+    result = queue_notices(NoticeStore(settings.database_path), notices)
+    await audit(settings, principal, "notices.csv_queue", resource_type="status_csv",
+                detail={"rows": rows, **result})
+    return JSONResponse({"rows": rows, **result, "nothing_sent": True}, headers=NO_STORE)
+
+
+async def notices_delay_alerts(
+    request: Request,
+    principal: Annotated[Principal, Depends(_guard(Permission.DASHBOARD_UPLOAD))],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> JSONResponse:
+    """Delay alerts for registry-bound ASHAs. Preview by default; form field confirm=yes queues them."""
+    form = await read_form(request)
+    notices, skipped = await run_in_threadpool(partial(delay_alerts, settings, principal=principal))
+    store = NoticeStore(settings.database_path)
+    if form.get("confirm") == "yes":
+        result = {**queue_notices(store, notices), "nothing_sent": True}
+        await audit(settings, principal, "notices.delay_queue", resource_type="delay_alerts", detail=result)
+    else:
+        result = notice_preview(notices, skipped, store)
+    return JSONResponse(result, headers=NO_STORE)
 
 
 async def upload_registry(
@@ -383,6 +447,9 @@ router.add_api_route(
     response_model=None,
 )
 router.add_api_route("/dashboard/status", upload_status, methods=["POST"])
+router.add_api_route("/dashboard/notices/csv/preview", notices_csv_preview, methods=["POST"])
+router.add_api_route("/dashboard/notices/csv/queue", notices_csv_queue, methods=["POST"])
+router.add_api_route("/dashboard/notices/delay-alerts", notices_delay_alerts, methods=["POST"])
 router.add_api_route("/dashboard/registry", upload_registry, methods=["POST"])
 router.add_api_route("/dashboard/data", upload_dashboard_data, methods=["POST"])
 router.add_api_route(

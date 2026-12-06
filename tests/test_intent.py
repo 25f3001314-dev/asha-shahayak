@@ -43,3 +43,17 @@ def test_payment_status_does_not_promise_payment_date():
 
     assert "रिकॉर्ड से तारीख पक्की नहीं" in reply
     assert "आएगा" not in reply
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["मेरा हिसाब", "पिछले 3 महीने का हिसाब", "statement", "पिछले 3 महीने का भुगतान"],
+)
+def test_payment_statement_intent(text):
+    assert classify_intent(text) == "payment_statement"
+
+
+def test_payment_statement_does_not_capture_stage_or_status_questions():
+    assert classify_intent("पिछले महीने का पैसा किस स्टेज पर है") == "payment_stage"
+    assert classify_intent("पैसा कब आएगा") == "payment_status"
+    assert "सत्यापित" in intent_reply("payment_statement")

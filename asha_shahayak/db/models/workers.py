@@ -102,11 +102,14 @@ class Activity(TimestampMixin, Base):
         sa.Uuid, sa.ForeignKey("workers.id"), nullable=False
     )
     activity_type: Mapped[str] = mapped_column(sa.String(32), nullable=False)
-    activity_date: Mapped[date] = mapped_column(sa.Date, nullable=False)
+    activity_date: Mapped[date | None] = mapped_column(sa.Date)
     # Reporting period (the month the work is reported under). Two integers rather than a
     # "YYYY-MM" string, because only range checks on integers are portable and airtight.
     period_year: Mapped[int] = mapped_column(sa.Integer, nullable=False)
     period_month: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    quantity: Mapped[int] = mapped_column(
+        sa.Integer, nullable=False, default=1, server_default="1"
+    )
     beneficiary_ref: Mapped[str | None] = mapped_column(sa.String(120))  # opaque reference
     source_system: Mapped[str] = mapped_column(sa.String(24), nullable=False)
     # Lower number wins when sources disagree. Set from configuration at insert time.
