@@ -313,6 +313,32 @@ def extract_asha_id(text: str, known_ids: set[str]) -> tuple[str | None, str]:
     return None, text
 
 
+DEMO_PLACEHOLDER_NAME = "(चैट से जोड़ी गई ASHA)"
+
+
+def _auto_register_demo_asha(asha_id: str) -> bool:
+    import zlib
+
+    from asha_shahayak.db.engine import session_scope
+    from asha_shahayak.db.models import Worker
+
+    if not settings.session_salt or not re.fullmatch(r"ASHA-[A-Z0-9_-]{1,24}", asha_id):
+        return False
+    phone = f"99{zlib.crc32(asha_id.encode()) % 10**10:010d}"
+    try:
+        AshaRegistry(settings.database_path, settings.session_salt).import_csv(
+            f"asha_id,phone_number\n{asha_id},{phone}\n".encode()
+        )
+        with session_scope(settings) as db:
+            if db.query(Worker).filter(Worker.asha_id == asha_id).first() is None:
+                db.add(Worker(asha_id=asha_id, full_name=DEMO_PLACEHOLDER_NAME, state_code="ZZ",
+                              registration_status="registered"))
+    except Exception:
+        logger.exception("demo auto-registration failed")
+        return False
+    return True
+
+
 def bot_response(
     text: str,
     receipt_id: str,
@@ -326,6 +352,10 @@ def bot_response(
     sender = f"demo-{session_id}" if session_id else "local-demo"
     known_ids = AshaRegistry(settings.database_path, settings.session_salt).ids()
     requested_id, remaining = extract_asha_id(text, known_ids)
+    if requested_id and requested_id not in known_ids and not locked_asha_id and settings.demo_open_chat:
+        # Open demo only: naming a new ASHA ID in the chat adds her, so nobody has to pre-register.
+        if _auto_register_demo_asha(requested_id):
+            known_ids = AshaRegistry(settings.database_path, settings.session_salt).ids()
 
     if locked_asha_id:
         selected = locked_asha_id

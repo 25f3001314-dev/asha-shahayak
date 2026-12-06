@@ -141,6 +141,12 @@ async def process_photo_document(
             return False
         rates: dict[str, tuple[str, int]] = {}
         demo_labels: set[str] = set()
+        if (
+            settings.demo_open_chat
+            and current_worker.full_name == "(चैट से जोड़ी गई ASHA)"
+            and extraction.asha_name
+        ):
+            current_worker.full_name = extraction.asha_name.strip()[:200]  # demo chat: first form names her
         if extraction.period_year and extraction.period_month and 1 <= extraction.period_month <= 12:
             rates, demo_labels = resolve_activity_rates(
                 db,

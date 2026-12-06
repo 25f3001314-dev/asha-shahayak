@@ -195,3 +195,22 @@ async def test_photo_in_open_demo_chat_asks_for_the_id_first_not_for_verificatio
     settings.session_salt = SALT
     r = await client.post("/api/photo", content=b"\xff\xd8\xff" + b"0" * 64, headers={"x-session-id": "session-three"})
     assert "ASHA ID" in r.json()["replies"][0] and "सत्यापित" not in r.json()["replies"][0]
+
+
+async def test_open_demo_chat_adds_a_new_asha_id_by_itself(client, settings, monkeypatch):
+    import demo_test_bot.main as demo_main
+
+    monkeypatch.setattr(demo_main, "settings", settings)
+    settings.demo_enabled = True
+    settings.demo_open_chat = True
+    settings.session_salt = SALT
+    r = await client.post("/api/text", json={"text": "ASHA-106"}, headers={"x-session-id": "session-four"})
+    assert "चुन ली गई" in r.json()["reply"]
+    assert "ASHA-106" in AshaRegistry(settings.database_path, SALT).ids()
+    from asha_shahayak.db.engine import session_scope
+    from asha_shahayak.db.models import Worker
+
+    with session_scope(settings) as db:
+        assert db.query(Worker).filter(Worker.asha_id == "ASHA-106").count() == 1
+    bad = await client.post("/api/text", json={"text": "ASHA-1; DROP"}, headers={"x-session-id": "session-four"})
+    assert bad.status_code == 200
