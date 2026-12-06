@@ -8,6 +8,7 @@
   demo-register --phone N     bind a demo ASHA (DEMO-ASHA-*) to a test phone so WhatsApp replies can be tried
   demo-up [--prepare-only]    one command: secrets, database, demo data, demo users, then the server
   demo-ask --phone N "text"   print the reply the WhatsApp bot would give (no Meta, nothing is sent)
+  demo-fast-forward --claim-id ID  advance a DEMO-ASHA claim through synthetic ANM/BCPM review
 """
 
 import argparse
@@ -15,6 +16,7 @@ import getpass
 import json
 import os
 import sys
+import uuid
 
 from alembic import command
 
@@ -45,6 +47,91 @@ def _migrate(args: argparse.Namespace) -> int:
     run_migrations(settings, args.revision)
     url = resolve_database_url(settings)
     print(f"migrated to {args.revision} ({url.split('@')[-1]})")  # never print credentials
+    return 0
+
+
+def _demo_fast_forward(args: argparse.Namespace) -> int:
+    import sqlalchemy as sa
+
+    from .auth.permissions import ROLE_PERMISSIONS
+    from .auth.principal import Principal
+    from .claims_service.service import ADVANCE, ClaimError, STAGES, transition
+    from .db.models import Claim, User, Worker
+    from .db.enums import ClaimStatus
+
+    settings = get_settings()
+    if not settings.asha_demo_mode:
+        raise SystemExit("set ASHA_DEMO_MODE=1; demo-fast-forward is disabled otherwise")
+    try:
+        claim_id = uuid.UUID(args.claim_id)
+    except ValueError as error:
+        raise SystemExit("claim id must be a UUID") from error
+    with session_scope(settings) as db:
+        claim = db.get(Claim, claim_id)
+        if claim is None:
+            raise SystemExit("claim not found")
+        worker = db.get(Worker, claim.worker_id)
+        if (
+            worker is None
+            or worker.state_code != "ZZ"
+            or not worker.asha_id.startswith("DEMO-ASHA-")
+        ):
+            raise SystemExit("only synthetic DEMO-ASHA claims in state ZZ may be advanced")
+        officers = {}
+        for key in ("anm", "bcpm"):
+            role = STAGES[key].role
+            user = db.scalar(
+                sa.select(User).where(
+                    User.username == f"demo-{role.value}-zz",
+                    User.role == role.value,
+                    User.state_code == "ZZ",
+                )
+            )
+            if user is None or user.password_hash != "!demo-account-no-login":
+                raise SystemExit(f"the synthetic {role.value.upper()} demo account is missing")
+            officers[key] = Principal(
+                username=user.username,
+                role=role,
+                permissions=ROLE_PERMISSIONS[role],
+                auth_method="demo-fast-forward",
+                user_id=user.id,
+                state_code=user.state_code,
+                district_code=user.district_code,
+                block_code=user.block_code,
+            )
+        changed = []
+        for key in ("anm", "bcpm"):
+            stage = STAGES[key]
+            if claim.status != stage.from_status.value:
+                continue
+            try:
+                transition(
+                    db,
+                    officers[key],
+                    claim,
+                    key,
+                    ADVANCE,
+                    reason="SYNTHETIC/डेमो fast-forward",
+                    remarks="SYNTHETIC/डेमो",
+                )
+            except ClaimError as error:
+                raise SystemExit(f"cannot advance demo claim: {error.message}") from error
+            changed.append(key)
+        if not changed and claim.status != ClaimStatus.BCPM_VERIFIED.value:
+            raise SystemExit("claim is not at a demo ANM/BCPM step")
+        print(
+            json.dumps(
+                {
+                    "marker": "SYNTHETIC/डेमो",
+                    "claim_id": str(claim.id),
+                    "claim_status": claim.status,
+                    "stages_advanced": changed,
+                    "payment_created": False,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
     return 0
 
 
@@ -234,6 +321,13 @@ def main(argv: list[str] | None = None) -> int:
     ask.add_argument("--phone", required=True)
     ask.add_argument("text")
     ask.set_defaults(func=_demo_ask)
+
+    fast_forward = sub.add_parser(
+        "demo-fast-forward",
+        help="synthetically advance a DEMO-ASHA claim through ANM and BCPM review",
+    )
+    fast_forward.add_argument("--claim-id", required=True)
+    fast_forward.set_defaults(func=_demo_fast_forward)
 
     up = sub.add_parser("demo-up", help="one command: demo secrets, database, demo data and users, then the server")
     up.add_argument("--dir", default="demo_run", help="folder for the database and .env.demo (default demo_run)")

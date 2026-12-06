@@ -19,6 +19,7 @@ from .complaints import ComplaintStore
 from .config import Settings
 from .db.engine import session_scope
 from .government_integration.retention import purge_expired_raw_payloads
+from .claims_intake.store import PhotoIntakeStore
 from .session import QueryMemory
 from .storage import IntakeStore
 
@@ -32,6 +33,7 @@ class RetentionReport:
     query_memory_deleted: int = 0
     auth_sessions_deleted: int = 0
     integration_raw_payloads_deleted: int = 0
+    photo_intake_payloads_purged: int = 0
     dry_run: bool = False
 
     def as_dict(self) -> dict:
@@ -54,7 +56,12 @@ def run_retention(
     report.query_memory_deleted = QueryMemory(
         settings.database_path, settings.session_salt, clock=lambda: now
     ).purge_expired(dry_run=dry_run)
-    # The platform database only exists once authentication is configured.
+    # The platform database may contain encrypted photo intakes even when sign-in is off.
+    with session_scope(settings) as db:
+        report.photo_intake_payloads_purged = PhotoIntakeStore(settings).purge_expired(
+            db, now=now, dry_run=dry_run
+        )
+    # The remaining platform retention records require configured authentication.
     if auth_is_configured(settings) and not dry_run:
         with session_scope(settings) as db:
             report.auth_sessions_deleted = AuthService(db, settings, clock=lambda: now).purge_old_sessions(

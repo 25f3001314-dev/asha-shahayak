@@ -11,9 +11,10 @@ import uuid
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
+import sqlalchemy as sa
 
 from ..auth.dependencies import authenticate_request, require_permission
 from ..auth.permissions import Permission
@@ -22,8 +23,12 @@ from ..auth.tokens import csrf_token
 from ..config import Settings, get_settings
 from ..dashboard import render
 from ..db.engine import session_scope
+from ..db.enums import ClaimStatus
+from ..db.models import Claim, PhotoIntake, Worker
+from ..claims_intake.store import PhotoIntakeError, PhotoIntakeStore
+from ..claims_service.service import ADVANCE, REJECT, RETURN, ClaimError, transition
 from .access import StateScope
-from .dashboards.common import ScopeError
+from .dashboards.common import ScopeError, worker_filters
 from .dashboards.grievance import GrievanceError, raise_grievance
 from .dashboards.officer_views import VIEWS
 from .dashboards.stuck_payments import stuck_view
@@ -44,6 +49,185 @@ _VIEW_PERMISSION = {"anm": Permission.TRACKING_ANM, "bcpm": Permission.TRACKING_
 #: The stuck-claims view is for these tracking roles (BCPM, MOIC, BAM, district and state). No new grant.
 _STUCK_PERMISSIONS = (Permission.TRACKING_BCPM, Permission.TRACKING_MOIC, Permission.TRACKING_BAM,
                       Permission.TRACKING_REGION)
+
+
+def _photo_claims(settings: Settings, principal: Principal) -> list[dict]:
+    scope = StateScope.for_principal(principal)
+    if not scope.all_states and not scope.state_code:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="no state is assigned to this account")
+    try:
+        filters = worker_filters(principal, scope)
+    except ScopeError as error:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=str(error)) from error
+    with session_scope(settings) as db:
+        statement = (
+            sa.select(Claim, PhotoIntake, Worker)
+            .join(PhotoIntake, PhotoIntake.claim_id == Claim.id)
+            .join(Worker, Worker.id == Claim.worker_id)
+            .where(Claim.status == ClaimStatus.BCPM_VERIFIED.value, *filters)
+            .order_by(Claim.submitted_at, Claim.claim_number)
+        )
+        statement = scope.apply(statement, Claim)
+        items = []
+        store = PhotoIntakeStore(settings)
+        for claim, intake, worker in db.execute(statement):
+            try:
+                extraction = store.decrypt_extraction(intake)
+                validation = store.decrypt_validation(intake) or {}
+            except PhotoIntakeError:
+                extraction = None
+                validation = {"flags": ["encrypted_review_data_unavailable"]}
+            items.append(
+                {
+                    "claim": claim,
+                    "intake": intake,
+                    "worker": worker,
+                    "extraction": extraction,
+                    "validation": validation,
+                }
+            )
+        return items
+
+
+def _scoped_photo_intake(db, principal: Principal, intake_id: uuid.UUID):
+    scope = StateScope.for_principal(principal)
+    try:
+        filters = worker_filters(principal, scope)
+    except ScopeError as error:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=str(error)) from error
+    statement = (
+        sa.select(PhotoIntake, Claim, Worker)
+        .join(Claim, PhotoIntake.claim_id == Claim.id)
+        .join(Worker, Worker.id == Claim.worker_id)
+        .where(PhotoIntake.id == intake_id, *filters)
+    )
+    statement = scope.apply(statement, Claim)
+    return db.execute(statement).first()
+
+
+@router.get("/dashboard/photo-claims", response_class=HTMLResponse)
+async def photo_claim_review_page(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+):
+    principal = await authenticate_request(request, settings, allow_cookie=True)
+    if principal is None:
+        return RedirectResponse("/dashboard/login", status_code=303)
+    if not principal.has(Permission.TRACKING_MOIC):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="permission denied")
+    items = await run_in_threadpool(_photo_claims, settings, principal)
+    return render(
+        request,
+        {
+            "signed_in_as": principal.username,
+            "csrf_token": csrf_token(settings, principal.session_id) if principal.session_id else "",
+            "items": items,
+            "can_sign_out": principal.session_id is not None,
+        },
+        "photo_claim_review.html",
+    )
+
+
+@router.get("/dashboard/photo-claims/{intake_id}/document")
+async def photo_claim_document(
+    intake_id: uuid.UUID,
+    principal: Annotated[
+        Principal, Depends(require_permission(Permission.TRACKING_MOIC, allow_cookie=True))
+    ],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Response:
+    with session_scope(settings) as db:
+        row = _scoped_photo_intake(db, principal, intake_id)
+        if row is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="document not found")
+        intake, _claim, _worker = row
+        if intake.document_ciphertext is None:
+            raise HTTPException(status.HTTP_410_GONE, detail="document retention period ended")
+        try:
+            content = PhotoIntakeStore(settings).decrypt_document(intake)
+        except PhotoIntakeError as error:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="document unavailable") from error
+        mime_type = intake.mime_type
+    extension = {
+        "application/pdf": "pdf",
+        "image/jpeg": "jpg",
+        "image/png": "png",
+    }.get(mime_type)
+    if extension is None:
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="unsupported document type")
+    return Response(
+        content=content,
+        media_type=mime_type,
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'inline; filename="claim-review.{extension}"',
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox",
+        },
+    )
+
+
+@router.post("/dashboard/photo-claims/{claim_id}/decision")
+async def decide_photo_claim(
+    claim_id: uuid.UUID,
+    request: Request,
+    principal: Annotated[
+        Principal, Depends(require_permission(Permission.CLAIMS_APPROVE, allow_cookie=True))
+    ],
+    settings: Annotated[Settings, Depends(get_settings)],
+):
+    form = await request.form()
+    decision_text = form.get("decision")
+    reason_value = form.get("reason")
+    version_value = form.get("expected_version")
+    decision = {
+        "approve": ADVANCE,
+        "reject": REJECT,
+        "return": RETURN,
+    }.get(decision_text if isinstance(decision_text, str) else "")
+    reason = reason_value.strip() if isinstance(reason_value, str) else ""
+    if decision is None or not reason or len(reason) > 255:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="decision and reason are required")
+    try:
+        expected_version = int(version_value)
+    except (TypeError, ValueError) as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="invalid claim version") from error
+    if expected_version < 1:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="invalid claim version")
+
+    scope = StateScope.for_principal(principal)
+    try:
+        worker_conditions = worker_filters(principal, scope)
+    except ScopeError as error:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=str(error)) from error
+    with session_scope(settings) as db:
+        statement = (
+            sa.select(Claim)
+            .join(Worker, Worker.id == Claim.worker_id)
+            .where(Claim.id == claim_id, *worker_conditions)
+        )
+        statement = scope.apply(statement, Claim)
+        claim = db.scalar(statement)
+        if claim is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="claim not found")
+        linked_photo = db.scalar(
+            sa.select(PhotoIntake.id).where(PhotoIntake.claim_id == claim.id)
+        )
+        if linked_photo is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="photo claim not found")
+        try:
+            transition(
+                db,
+                principal,
+                claim,
+                "moic",
+                decision,
+                reason=reason,
+                expected_version=expected_version,
+            )
+        except ClaimError as error:
+            raise HTTPException(error.status_code, detail=error.message) from error
+    return RedirectResponse("/dashboard/photo-claims", status_code=303)
 
 
 def _no_worker() -> HTTPException:

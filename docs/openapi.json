@@ -48,6 +48,13 @@
               }
             ],
             "title": "External Ref"
+          },
+          "quantity": {
+            "default": 1,
+            "maximum": 50000.0,
+            "minimum": 1.0,
+            "title": "Quantity",
+            "type": "integer"
           }
         },
         "required": [
@@ -3526,6 +3533,109 @@
           }
         },
         "summary": "Payments Grievance",
+        "tags": [
+          "payment-transparency"
+        ]
+      }
+    },
+    "/dashboard/photo-claims": {
+      "get": {
+        "operationId": "photo_claim_review_page_dashboard_photo_claims_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Photo Claim Review Page",
+        "tags": [
+          "payment-transparency"
+        ]
+      }
+    },
+    "/dashboard/photo-claims/{claim_id}/decision": {
+      "post": {
+        "operationId": "decide_photo_claim_dashboard_photo_claims__claim_id__decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Claim Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Photo Claim",
+        "tags": [
+          "payment-transparency"
+        ]
+      }
+    },
+    "/dashboard/photo-claims/{intake_id}/document": {
+      "get": {
+        "operationId": "photo_claim_document_dashboard_photo_claims__intake_id__document_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "intake_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Intake Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Photo Claim Document",
         "tags": [
           "payment-transparency"
         ]

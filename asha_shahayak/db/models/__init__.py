@@ -35,6 +35,8 @@ from .payments import (
     PaymentTransaction,
     ReconciliationRecord,
 )
+from .photo_claim_notice import PhotoClaimNotice
+from .photo_intake import PhotoIntake
 from .workers import Activity, Worker
 
 __all__ = [
@@ -74,6 +76,8 @@ __all__ = [
     "PaymentBatch",
     "PaymentStatusEvent",
     "PaymentTransaction",
+    "PhotoClaimNotice",
+    "PhotoIntake",
     "RateCardVersion",
     "ReconciliationRecord",
     "User",

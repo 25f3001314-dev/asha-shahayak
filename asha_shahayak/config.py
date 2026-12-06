@@ -65,6 +65,14 @@ class Settings(BaseSettings):
     )
     sarvam_api_key: str = ""
     sarvam_api_url: str = "https://api.sarvam.ai/speech-to-text"
+    document_reader: str = "sarvam"
+    gemini_api_key: SecretStr = SecretStr("")
+    document_reader_timeout_seconds: int = 90
+    document_reader_poll_interval_seconds: float = 2
+    asha_demo_mode: bool = Field(
+        False, validation_alias=AliasChoices("ASHA_DEMO_MODE")
+    )
+    photo_intake_retention_days: int = 30
     session_salt: str = Field(
         "",
         validation_alias=AliasChoices("ASHA_SESSION_SALT", "SESSION_SALT"),

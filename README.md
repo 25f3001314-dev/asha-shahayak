@@ -152,6 +152,17 @@ Branch `feature/v3-government-integration-layer` adds a layer that **observes** 
 
 Branch `feature/v4-whatsapp-payment-journey` builds on V3 so an ASHA can ask on WhatsApp where her money is, and an officer can see where claims wait. **It never releases money, and no government system is connected.** Judges: start with [`DEMO_WALKTHROUGH_HI.md`](DEMO_WALKTHROUGH_HI.md) (Hindi, exact commands). Why payments are delayed: [`DELAY_ANALYSIS.md`](DELAY_ANALYSIS.md) (analysis from repository documents and public sources, not measured data).
 
+### WhatsApp photo-to-claim intake
+
+The separate photo-intake flow accepts WhatsApp JPEG/PNG images and PDF documents, replies that the photo was received, then downloads and reads it in background work. It checks the extracted form against the registered ASHA, configured activity mappings, and rates; gives Hindi correction guidance; and creates a claim only after an explicit `हाँ`. Claims then use the existing ANM → BCPM → MOIC workflow. The photo flow itself does not perform payment, gap analysis, complaint, or BAM processing.
+
+- Set `ASHA_INTEGRATION_ENCRYPTION_KEYS` before enabling intake. The encrypted document and OCR payload are retained for `ASHA_PHOTO_INTAKE_RETENTION_DAYS` (30 days by default); run the existing retention worker/command to purge expired payloads.
+- Configure `ASHA_SARVAM_API_KEY` and `ASHA_DOCUMENT_READER=sarvam` for document reading, plus the Meta webhook credentials and a sender-bound ASHA registry. A missing reader, key, mapping, or applicable approved rate fails closed; no claim is created.
+- `ASHA_DEMO_MODE=1` enables only the clearly labelled fictional A5 = ₹100, A12 = ₹200, and A40 = ₹50 demo rates. Keep it unset/`0` outside an isolated demo. Demo rates are not official entitlements.
+- MOIC review is at `/dashboard/photo-claims`; it requires a signed-in, in-scope MOIC account. The photo/document route is separately authenticated and scoped. Status updates are queued in order and sent as Hindi text, with voice where configured, on the ASHA's next verified inbound message.
+- The reader, Meta transport, and TTS integrations are **mock-tested/offline-tested only**; live provider behavior and OCR accuracy on real forms have not been verified. The sample form photos and the referenced updated `KIRO_PROMPT_HI.md` were unavailable, so exact photo-to-field matching remains pending.
+- CSV v2 documentation and a sample are at [`docs/CSV_RULE_V2_HI.md`](docs/CSV_RULE_V2_HI.md) and [`docs/samples/status_v2_sample.csv`](docs/samples/status_v2_sample.csv). The referenced KIRO Section F was unavailable; the v2 CSV is documented separately and is not the photo-claim intake contract.
+
 | Part | Status |
 |---|---|
 | Claim service: record work, build a claim, ANM, BCPM, MOIC, BAM in order, maker-checker (the person who recorded or built a claim cannot decide it either), amounts can only go down (`/api/v1/claims`) | Built. Never sets a paid status or writes `paid_amount_paise` |
@@ -159,6 +170,8 @@ Branch `feature/v4-whatsapp-payment-journey` builds on V3 so an ASHA can ask on 
 | Demo story: five example ASHAs with full 11-stage timelines, badge "डेमो डेटा", never a confirmed payment (`cli demo-story`) | Built. Mock data only |
 | Stuck-payment view: days at stage, who it waits on, cause only from stored records, otherwise UNKNOWN (`/dashboard/payments?view=stuck`) | Built |
 | Hindi WhatsApp statement, one line per month, per-line validation, voice note path (`मेरा हिसाब`) | Built. Mock-tested; live Meta and Sarvam **not verified** |
+| WhatsApp photo-to-claim intake: image/PDF, encrypted storage, ASHA confirmation, scoped MOIC review, ordered notices | Built. Mock-tested/offline-tested; live Meta/Sarvam and real-form OCR **not verified** |
+| CSV v2 guide/sample | Documentation-only pending the missing KIRO Section F; not accepted by the current importer |
 | Delay alerts and officer CSV notices in plain Hindi, preview before queue, dedupe | Built. On demand only. Limited to the officer's own block, and a send checks the number against the registry binding |
 | Local demo helpers `cli demo-register` and `cli demo-ask` (demo IDs only, nothing sent) | Built |
 | PDF statement | **Not built** (text and voice only) |
@@ -168,7 +181,7 @@ Branch `feature/v4-whatsapp-payment-journey` builds on V3 so an ASHA can ask on 
 | Link from the WhatsApp registry to platform workers | **Partial**: by ASHA ID only. Phone numbers are not stored (salted hash only), so sending needs a number supplied for that run |
 | Dashboard page for notice preview and queue | **Not built** (JSON routes only) |
 
-Tests: SQLite 668 passed, 248 skipped. PostgreSQL 16: 914 passed, 2 skipped (audio tests need `ffmpeg`). Mutation check: 57 of 57 mutants caught. Details in [`INTEGRATION_TEST_REPORT.md`](INTEGRATION_TEST_REPORT.md).
+Tests: latest full SQLite suite for this work: **741 passed, 252 skipped**. PostgreSQL 16: 914 passed, 2 skipped in an earlier run before photo intake; not rerun for this change. Mutation check: 57 of 57 mutants caught. Details in [`INTEGRATION_TEST_REPORT.md`](INTEGRATION_TEST_REPORT.md).
 
 ## Configuration
 
@@ -191,6 +204,9 @@ Set these as environment variables only. Never commit them. See `.env.example`.
 | `ASHA_INTEGRATION_PAYLOAD_RETENTION_DAYS`, `ASHA_INTEGRATION_RATE_LIMIT_PER_MINUTE` | Raw integration payload retention (90 days) and the in-process rate limit on the webhook, import and console endpoints (120 per minute, `0` = off; single process only) |
 | `ASHA_SESSION_SALT` | Salt for hashing phone numbers and session memory. **Without it WhatsApp registration, and therefore any record lookup, is off** |
 | `ASHA_SARVAM_API_KEY` | Speech-to-text and text-to-speech (optional) |
+| `ASHA_DOCUMENT_READER`, `ASHA_DOCUMENT_READER_TIMEOUT_SECONDS`, `ASHA_DOCUMENT_READER_POLL_INTERVAL_SECONDS` | WhatsApp form reader selection and bounded Sarvam Document AI polling |
+| `ASHA_DEMO_MODE` | Enables only the fictional A5/A12/A40 photo-intake rates and synthetic `demo-fast-forward`; keep `0`/unset outside an isolated demo |
+| `ASHA_PHOTO_INTAKE_RETENTION_DAYS` | Encrypted photo/OCR payload retention (default 30 days) |
 | `ASHA_META_VERIFY_TOKEN`, `ASHA_META_ACCESS_TOKEN`, `ASHA_META_PHONE_NUMBER_ID`, `ASHA_META_APP_SECRET` | WhatsApp Cloud API webhook (optional) |
 | `WA_REPLY=1` | Enables outgoing WhatsApp replies |
 | `ASHA_REGISTRY_CSV_PATH`, `ASHA_STATUS_CSV_PATH` | Default CSV paths |
@@ -207,6 +223,9 @@ Without a Sarvam key, voice notes go to human callback. Text works without any e
 | `/api/v1/integration/*`, `/api/v1/tracking/*`, `/api/v1/worker/*` | V3 integration, tracking and worker payment endpoints (signed-in, permission and state scoped). `POST /api/v1/integration/webhooks/{state}/{connector}` takes signed webhooks; see [`docs/WEBHOOKS.md`](docs/WEBHOOKS.md) |
 | `GET /chat` | Demo chat page (only when `ASHA_DEMO_ENABLED`; signed-in users only) |
 | `GET /dashboard`, `/dashboard/login` | MOIC Portal and sign-in page |
+| `GET /dashboard/photo-claims` | Authenticated, jurisdiction-scoped MOIC photo-claim review |
+| `GET /dashboard/photo-claims/{intake_id}/document` | Authenticated, scoped, no-store original document |
+| `POST /dashboard/photo-claims/{claim_id}/decision` | Reason-required MOIC approve/reject/return using the claim transition service |
 | `POST /dashboard/registry`, `/dashboard/status`, `/dashboard/data` | Officer CSV uploads (signed-in, CSRF-protected) |
 | `POST /v1/intake` | Durably records a request and returns a receipt |
 | `POST /v1/reconcile` | Text claim -> extraction -> reconciliation -> gap trace. Pass `asha_id` to also look up that worker's block record; without it none is looked up |

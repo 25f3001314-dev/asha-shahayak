@@ -102,6 +102,15 @@ _DECISIONS = {ADVANCE, REJECT, RETURN}
 
 # --- who may reach which worker --------------------------------------------------------------
 def _require_named(principal: Principal) -> None:
+    if principal.auth_method == "whatsapp-intake":
+        if (
+            principal.user_id is None
+            and principal.role is Role.ASHA
+            and principal.permissions == frozenset({Permission.CLAIMS_RECORD})
+            and principal.asha_id
+        ):
+            return
+        raise ClaimError("forbidden", "invalid WhatsApp intake principal", 403)
     if principal.user_id is None:
         raise ClaimError("named_account_required", "this action needs a named officer account", 403)
 
@@ -141,16 +150,20 @@ class ActivityResult:
     duplicate_of_existing: bool = False
 
 
-def activity_dedup_key(worker_id: uuid.UUID, activity_type: str, activity_date: date,
-                       beneficiary_ref: str | None) -> str:
-    raw = f"{worker_id}|{activity_type}|{activity_date.isoformat()}|{(beneficiary_ref or '').strip().lower()}"
+def activity_dedup_key(worker_id: uuid.UUID, activity_type: str, activity_date: date | None,
+                       beneficiary_ref: str | None, *, period_year: int | None = None,
+                       period_month: int | None = None) -> str:
+    on = activity_date.isoformat() if activity_date is not None else f"{period_year}-{period_month}"
+    raw = f"{worker_id}|{activity_type}|{on}|{(beneficiary_ref or '').strip().lower()}"
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
 def record_activity(
-    db: Session, principal: Principal, worker: Worker, *, activity_type: str, activity_date: date,
+    db: Session, principal: Principal, worker: Worker, *, activity_type: str,
+    activity_date: date | None,
     beneficiary_ref: str | None = None, external_ref: str | None = None,
-    evidence_ref: str | None = None,
+    evidence_ref: str | None = None, quantity: int = 1,
+    period_year: int | None = None, period_month: int | None = None,
 ) -> ActivityResult:
     """Record one piece of work as UNVERIFIED evidence. It is not payable until a claim is built
     from it and officers verify the claim. Recording the same work again returns the first row."""
@@ -160,10 +173,28 @@ def record_activity(
         kind = ActivityType(activity_type)
     except ValueError as error:
         raise ClaimError("invalid_activity_type", "unknown activity type", 422) from error
-    if activity_date > datetime.now(timezone.utc).date():
-        raise ClaimError("future_activity", "work cannot be recorded for a future date", 422)
-    if not 2000 <= activity_date.year <= 2100:
-        raise ClaimError("invalid_date", "activity date is out of range", 422)
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or not 1 <= quantity <= 50_000:
+        raise ClaimError("invalid_quantity", "quantity must be a positive whole number", 422)
+    if activity_date is None:
+        if (
+            principal.auth_method != "whatsapp-intake"
+            or period_year is None
+            or period_month is None
+            or not 1 <= period_month <= 12
+            or not 2000 <= period_year <= 2100
+        ):
+            raise ClaimError("invalid_period_summary", "monthly summary period is invalid", 422)
+        if (period_year, period_month) > (
+            datetime.now(timezone.utc).year,
+            datetime.now(timezone.utc).month,
+        ):
+            raise ClaimError("future_activity", "work cannot be recorded for a future period", 422)
+    else:
+        if activity_date > datetime.now(timezone.utc).date():
+            raise ClaimError("future_activity", "work cannot be recorded for a future date", 422)
+        if not 2000 <= activity_date.year <= 2100:
+            raise ClaimError("invalid_date", "activity date is out of range", 422)
+        period_year, period_month = activity_date.year, activity_date.month
 
     source = ActivitySource.MANUAL_ENTRY.value
     if external_ref:
@@ -173,7 +204,10 @@ def record_activity(
             if same_ref.worker_id != worker.id:
                 raise ClaimError("external_ref_conflict", "that reference belongs to other work", 409)
             return ActivityResult(same_ref, created=False)
-    key = activity_dedup_key(worker.id, kind.value, activity_date, beneficiary_ref)
+    key = activity_dedup_key(
+        worker.id, kind.value, activity_date, beneficiary_ref,
+        period_year=period_year, period_month=period_month,
+    )
     canonical = db.scalar(sa.select(Activity).where(
         Activity.dedup_key == key, Activity.duplicate_of_id.is_(None)))
     if canonical is not None:
@@ -181,7 +215,8 @@ def record_activity(
 
     activity = Activity(
         worker_id=worker.id, activity_type=kind.value, activity_date=activity_date,
-        period_year=activity_date.year, period_month=activity_date.month,
+        period_year=period_year, period_month=period_month,
+        quantity=quantity,
         beneficiary_ref=beneficiary_ref, source_system=source, external_ref=external_ref,
         dedup_key=key, evidence_ref=evidence_ref,
     )
@@ -189,7 +224,8 @@ def record_activity(
     db.flush()
     record_audit(db, action="claims.activity_recorded", principal=principal,
                  resource_type="activity", resource_id=str(activity.id),
-                 detail={"activity_type": kind.value, "period": f"{activity.period_year}-{activity.period_month:02d}"})
+                 detail={"activity_type": kind.value, "period": f"{activity.period_year}-{activity.period_month:02d}",
+                         "quantity": quantity})
     return ActivityResult(activity, created=True)
 
 
@@ -206,49 +242,75 @@ class BuildResult:
 
 def _active_mapping(db: Session, worker: Worker, activity: Activity):
     """(mapping, head) rows approved and in force on the activity date."""
-    on = activity.activity_date
+    if activity.activity_date is None:
+        from calendar import monthrange
+        from datetime import date
+
+        period_start = date(activity.period_year, activity.period_month, 1)
+        period_end = date(
+            activity.period_year,
+            activity.period_month,
+            monthrange(activity.period_year, activity.period_month)[1],
+        )
+    else:
+        period_start = period_end = activity.activity_date
     return db.execute(
         sa.select(ActivityHeadMapping, IncentiveHead)
         .join(IncentiveHead, IncentiveHead.id == ActivityHeadMapping.incentive_head_id)
         .where(
             ActivityHeadMapping.activity_type == activity.activity_type,
             ActivityHeadMapping.status == ConfigStatus.ACTIVE.value,
-            ActivityHeadMapping.effective_from <= on,
-            sa.or_(ActivityHeadMapping.effective_to.is_(None), ActivityHeadMapping.effective_to >= on),
+            ActivityHeadMapping.effective_from <= period_start,
+            sa.or_(
+                ActivityHeadMapping.effective_to.is_(None),
+                ActivityHeadMapping.effective_to >= period_end,
+            ),
             IncentiveHead.is_active.is_(True),
             IncentiveHead.state_code.in_([worker.state_code, "ALL"]),
         ).order_by(IncentiveHead.code)
     ).all()
 
 
-def _active_rate(db: Session, head_id: uuid.UUID, on: date) -> RateCardVersion | None:
+def _active_rate(
+    db: Session, head_id: uuid.UUID, period_start: date, period_end: date | None = None
+) -> RateCardVersion | None:
+    period_end = period_end or period_start
     return db.scalar(
         sa.select(RateCardVersion).where(
             RateCardVersion.incentive_head_id == head_id,
             RateCardVersion.status == ConfigStatus.ACTIVE.value,
-            RateCardVersion.effective_from <= on,
-            sa.or_(RateCardVersion.effective_to.is_(None), RateCardVersion.effective_to >= on),
+            RateCardVersion.effective_from <= period_start,
+            sa.or_(
+                RateCardVersion.effective_to.is_(None),
+                RateCardVersion.effective_to >= period_end,
+            ),
         ).order_by(RateCardVersion.version_no.desc()).limit(1))
 
 
 def _item_for(claim: Claim, activity: Activity | None, head: IncentiveHead, rate: RateCardVersion,
               mapping: ActivityHeadMapping, on: date, flat_activity_count: int | None = None) -> ClaimItem:
     official = rate.source_type == RateSource.OFFICIAL.value
+    quantity = 1 if flat_activity_count is not None or activity is None else activity.quantity
     evidence = {
         "formula": "rate x quantity" if flat_activity_count is None else "flat monthly rate",
         "rate_paise": rate.rate_amount_paise, "rate_type": rate.rate_type,
         "rate_card_version_id": str(rate.id), "rate_version_no": rate.version_no,
         "rate_source": rate.source_type, "rate_source_ref": rate.source_ref,
         "mapping_authority_ref": mapping.authority_ref, "head_code": head.code,
-        "activity_date": on.isoformat(),
         "rate_is_official": official,
+        "quantity": quantity,
     }
+    if activity is not None and activity.activity_date is None:
+        evidence["reporting_period"] = f"{activity.period_year}-{activity.period_month:02d}"
+    else:
+        evidence["activity_date"] = on.isoformat()
     if flat_activity_count is not None:
         evidence["activities_in_month"] = flat_activity_count
     return ClaimItem(
         claim_id=claim.id, activity_id=activity.id if activity else None,
-        incentive_head_id=head.id, rate_card_version_id=rate.id, quantity=1,
-        unit_rate_paise=rate.rate_amount_paise, calculated_amount_paise=rate.rate_amount_paise,
+        incentive_head_id=head.id, rate_card_version_id=rate.id, quantity=quantity,
+        unit_rate_paise=rate.rate_amount_paise,
+        calculated_amount_paise=rate.rate_amount_paise * quantity,
         is_official_rate=official, calculation_evidence=evidence,
     )
 
@@ -303,7 +365,19 @@ def build_claim(db: Session, principal: Principal, worker: Worker, year: int, mo
             skipped.append({"activity_id": str(activity.id), "reason": "no_approved_head_mapping"})
             continue
         for mapping, head in mappings:
-            rate = _active_rate(db, head.id, activity.activity_date)
+            if activity.activity_date is None:
+                from calendar import monthrange
+                from datetime import date
+
+                on = date(activity.period_year, activity.period_month, 1)
+                period_end = date(
+                    activity.period_year,
+                    activity.period_month,
+                    monthrange(activity.period_year, activity.period_month)[1],
+                )
+            else:
+                on = period_end = activity.activity_date
+            rate = _active_rate(db, head.id, on, period_end)
             if rate is None:
                 skipped.append({"activity_id": str(activity.id), "reason": "no_active_rate"})
             elif (activity.id, head.id) in taken:
@@ -311,12 +385,12 @@ def build_claim(db: Session, principal: Principal, worker: Worker, year: int, mo
             elif rate.rate_type == RateType.FLAT_MONTHLY.value:
                 flat_heads.setdefault(head.id, []).append((activity, head, rate, mapping))
             elif (activity.id, head.id) not in held:
-                planned.append((activity, head, rate, mapping, activity.activity_date, None))
+                planned.append((activity, head, rate, mapping, on, None))
     held_flat = {k[1] for k in held if k[0] is None}
     for head_id, rows in flat_heads.items():
         if head_id not in held_flat:
             activity, head, rate, mapping = rows[0]
-            planned.append((None, head, rate, mapping, activity.activity_date, len(rows)))
+            planned.append((None, head, rate, mapping, activity.activity_date or on, len(rows)))
 
     # Items whose work was rejected since the last build no longer count.
     stale = [item for (act_id, _), item in held.items() if act_id is not None and act_id not in
@@ -464,6 +538,9 @@ def transition(
         db.flush()
     except StaleDataError as error:
         raise ClaimError("stale_version", "someone else changed this claim at the same time", 409) from error
+    from ..claims_intake.notifications import queue_status_notice
+
+    queue_status_notice(db, claim)
     return TransitionResult(claim, previous, new_status.value, decision)
 
 
@@ -487,6 +564,9 @@ def resubmit(db: Session, principal: Principal, claim: Claim, *, remarks: str | 
         db.flush()
     except StaleDataError as error:
         raise ClaimError("stale_version", "someone else changed this claim at the same time", 409) from error
+    from ..claims_intake.notifications import queue_status_notice
+
+    queue_status_notice(db, claim)
     return TransitionResult(claim, previous, claim.status, "resubmit")
 
 

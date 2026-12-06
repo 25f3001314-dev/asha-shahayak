@@ -33,6 +33,7 @@ ALL_TABLES = {
     "verification_records", "approval_history", "integration_logs", "payment_batches",
     "payment_transactions", "payment_status_events", "reconciliation_records",
     "grievances", "grievance_events",
+    "photo_intakes", "photo_claim_notices",
     # 0007: government integration layer
     "integration_connectors", "connector_status_history", "connector_credentials_metadata",
     "connector_sync_runs", "connector_sync_cursors", "external_system_references",
@@ -134,7 +135,7 @@ def rejected(db: Session, change, errors=(IntegrityError,)) -> None:
 def test_migrations_create_every_table_at_the_head_revision(db):
     inspector = sa.inspect(db.get_bind())
     assert set(inspector.get_table_names()) - {"alembic_version"} == ALL_TABLES
-    assert db.scalar(sa.text("select version_num from alembic_version")) == "0009"
+    assert db.scalar(sa.text("select version_num from alembic_version")) == "0013"
 
 
 def test_models_and_migrations_have_not_drifted(db):
