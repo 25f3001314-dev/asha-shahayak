@@ -113,7 +113,7 @@ def _data(settings: Settings, principal: Principal, mode: str, message: str | No
 
 
 async def _page(request: Request, settings: Settings, permission: Permission, mode: str,
-                template: str = "officer_flow.html"):
+                template: str = "officer_flow.html", extra: dict | None = None):
     principal = await authenticate_request(request, settings, allow_cookie=True)
     if principal is None:
         return render(request, _login_context(settings), "login.html", status_code=401)
@@ -121,7 +121,7 @@ async def _page(request: Request, settings: Settings, permission: Permission, mo
         raise HTTPException(status_code=403, detail="permission denied")
     message = (request.query_params.get("msg") or "")[:300] or None
     code = 409 if request.query_params.get("err") else 200
-    return render(request, _data(settings, principal, mode, message), template, status_code=code)
+    return render(request, {**_data(settings, principal, mode, message), **(extra or {})}, template, status_code=code)
 
 
 def _back(path: str, message: str, error: bool = False, anchor: str = "") -> RedirectResponse:
@@ -281,3 +281,12 @@ async def approved_page(request: Request, settings: Annotated[Settings, Depends(
 
 
 router.add_api_route("/dashboard/approved", approved_page, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)
+
+
+async def asha_detail_page(asha_id: str, request: Request, settings: Annotated[Settings, Depends(get_settings)]):
+    if not _ASHA_ID.match(asha_id):
+        raise HTTPException(status_code=404, detail="not found")
+    return await _page(request, settings, Permission.STATUS_DECIDE, "moic", "asha_detail.html", {"asha_id": asha_id})
+
+
+router.add_api_route("/dashboard/asha/{asha_id}", asha_detail_page, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)

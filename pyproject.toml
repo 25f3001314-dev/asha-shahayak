@@ -52,5 +52,5 @@ markers = [
 include = ["asha_shahayak*", "demo_test_bot*"]
 
 [tool.setuptools.package-data]
-asha_shahayak = ["templates/*.html", "migrations/*.mako"]
+asha_shahayak = ["templates/*.html", "migrations/*.mako", "static/*"]
 demo_test_bot = ["index.html"]

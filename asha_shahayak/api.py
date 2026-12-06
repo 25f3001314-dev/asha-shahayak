@@ -9,6 +9,7 @@ from typing import Annotated, Any
 
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -132,6 +133,7 @@ app = FastAPI(
     description="Durable, confirmation-first payment claim intake.",
     lifespan=lifespan,
 )
+app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 app.add_middleware(RequestContextMiddleware)
 app.include_router(auth_router)
 app.include_router(payments_router)

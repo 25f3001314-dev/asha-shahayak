@@ -126,7 +126,8 @@ async def test_photo_form_rows_reach_the_moic_page_then_payment_then_the_bot(cli
     rid = row_id(settings, "ASHA-201", "vaccination", "march")
     ok = await client.post(f"/dashboard/approvals/{rid}/approve", follow_redirects=True,
                            data={"csrf_token": csrf(page), "approved_amount": "300", "comment": "Checked the form"})
-    assert "Approved ASHA-201" in ok.text and "Checked the form" in ok.text
+    assert "Approved ASHA-201" in ok.text
+    assert "Checked the form" in (await client.get("/dashboard/asha/ASHA-201")).text
     assert StatusStore(settings.database_path).get_row(rid)["stage"] == "bam_pending"
 
 
@@ -226,3 +227,14 @@ async def test_register_and_approved_pages_have_back_but_no_sign_out(client, mak
     assert "Register a new ASHA" in register and "Back" in register and "Sign out" not in register
     approved = (await client.get("/dashboard/approved")).text
     assert "Approved, waiting for funding" in approved and "Back" in approved and "ASHA-101" in approved
+
+
+async def test_asha_cards_open_a_detail_page_with_back(client, make_user, settings):
+    settings.session_salt = SALT
+    await sign_in(client, make_user(Role.MOIC))
+    await load_samples(client, settings)
+    main = (await client.get("/dashboard/approvals")).text
+    assert "/dashboard/asha/ASHA-101" in main and "Record of each ASHA" not in main
+    detail = await client.get("/dashboard/asha/ASHA-101")
+    assert detail.status_code == 200 and "ASHA-101" in detail.text and "Back" in detail.text
+    assert (await client.get("/dashboard/asha/bad id!")).status_code == 404

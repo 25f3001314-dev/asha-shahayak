@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ASHA record</title>
+  <style>
+    :root { --ink:#172033; --muted:#667085; --line:#dfe5ee; --primary:#1769aa; --green:#176b3a; --red:#9b1c1c; --amber:#7a4b00; }
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--ink); background:#f4f7fb; font:15px/1.5 system-ui,-apple-system,"Segoe UI","Noto Sans Devanagari",sans-serif; }
+    .topbar { background:#eaf2fb; border-bottom:1px solid var(--line); }
+    .topbar-inner, .shell { width:min(1040px,calc(100% - 32px)); margin:auto; }
+    .topbar-inner { position:relative; text-align:center; padding:12px 64px; }
+    .topbar-inner strong { font-size:1.6rem; }
+    .topbar-inner .muted { font-size:1.2rem; }
+    .shell { padding:28px 0 48px; }
+    h1 { margin:0; font-size:clamp(1.4rem,3vw,1.8rem); color:#0b3f82; }
+    .muted { color:var(--muted); }
+    .back { display:inline-block; margin-bottom:16px; padding:7px 14px; border:1px solid #c9d2df; border-radius:7px; background:#fff; color:var(--ink); text-decoration:none; font-weight:600; }
+    .who-head { display:flex; align-items:center; gap:16px; margin-bottom:8px; }
+    .who-head .avatar { width:84px; height:84px; border-radius:14px; background:linear-gradient(#eceff3,#d7dde6); border:2px solid #0b3f82; flex:none; }
+    .who-head p { margin:2px 0 0; }
+    .card { background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:0 2px 8px rgb(23 32 51 / 5%); padding:14px 18px; margin-top:16px; }
+    table { border-collapse:collapse; width:100%; }
+    th, td { border-bottom:1px solid var(--line); padding:9px 10px; text-align:left; vertical-align:top; }
+    th { color:var(--muted); font-size:.82rem; font-weight:600; white-space:nowrap; }
+    tr:last-child td { border-bottom:0; }
+    .table-wrap { overflow-x:auto; }
+    .badge { display:inline-block; border-radius:999px; font-size:.78rem; font-weight:600; padding:2px 10px; white-space:nowrap; }
+    .grey { background:#eef0f4; color:#475467; } .amber { background:#fff6e0; color:var(--amber); }
+    .blue { background:#e3f0fb; color:#0f4f82; } .green { background:#e9f8ef; color:var(--green); } .red { background:#fdecec; color:var(--red); }
+    .trail { margin:2px 0 0; padding-left:18px; color:var(--muted); font-size:.85rem; }
+    .menu { position:absolute; left:0; top:12px; text-align:left; }
+    .menu summary { list-style:none; cursor:pointer; font-size:1.5rem; line-height:1; padding:6px 12px; border:1px solid #c9d2df; border-radius:7px; background:#fff; user-select:none; }
+    .menu summary::-webkit-details-marker { display:none; }
+    .menu nav { position:absolute; top:46px; left:0; background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:0 6px 18px rgb(23 32 51 / 12%); min-width:240px; z-index:30; padding:6px; }
+    .menu nav a { display:block; padding:10px 12px; border-radius:7px; color:var(--ink); text-decoration:none; }
+    .menu nav a:hover { background:#f0f4fa; }
+  </style>
+</head>
+<body>
+<div class="topbar"><div class="topbar-inner">
+  <div><strong>ASHA Sahayak</strong><br><span class="muted">Medical Officer In-Charge (MOIC) Portal</span></div>
+  <details class="menu"><summary aria-label="Menu">&#9776;</summary><nav>
+    <a href="/dashboard/approvals">Approvals</a>
+    <a href="/dashboard/approved">Approved, waiting for funding</a>
+    <a href="/dashboard/register">Register a new ASHA</a>
+  </nav></details>
+</div></div>
+<main class="shell">
+  <a class="back" href="/dashboard/approvals">&larr; Back</a>
+  {% set matches = ashas|selectattr("asha_id", "equalto", asha_id)|list %}
+  {% if matches %}{% set a = matches[0] %}
+  <div class="who-head">
+    <img class="avatar" src="/static/asha_icon.png" alt="ASHA" style="object-fit:cover;background:#fff">
+    <div>
+      <h1>{{ a.asha_id }}</h1>
+      <p class="muted">Paid ₹{{ a.paid }} &middot; Awaiting funding ₹{{ a.awaiting_payment }} &middot; Awaiting MOIC ₹{{ a.awaiting_moic }}{% if a.rejected %} &middot; Rejected ₹{{ a.rejected }}{% endif %}</p>
+      {% if not a.registered %}<p class="muted">Not in the registry, so the WhatsApp bot cannot find her.</p>{% endif %}
+    </div>
+  </div>
+  {% if a.rows %}<section class="card"><div class="table-wrap"><table>
+    <thead><tr><th>Month</th><th>Work</th><th>Claimed</th><th>Approved</th><th>Status</th><th>Date</th><th>Note</th></tr></thead><tbody>
+    {% for r in a.rows %}<tr><td>{{ r.month|title }}</td><td>{{ r.head|replace("_"," ") }}</td><td>₹{{ r.claimed_amount if r.claimed_amount is not none else "-" }}</td><td>{{ "₹%s"|format(r.approved_amount) if r.approved_amount is not none else "-" }}</td>
+      <td><span class="badge {{ stage_class[r.stage] }}">{{ stage_text[r.stage] }}</span></td><td>{{ r.stage_date or "-" }}</td><td>{{ r.remark or "" }}</td></tr>
+      {% if trail.get(r.id) %}<tr><td colspan="7" style="padding-top:0"><ul class="trail">{% for e in trail[r.id] %}<li>{{ e.at }} &middot; {{ "MOIC" if e.role == "moic" else "Payment officer" }} {{ e.actor }}: {{ e.detail }}</li>{% endfor %}</ul></td></tr>{% endif %}
+    {% endfor %}</tbody></table></div></section>
+  {% else %}<section class="card"><p class="muted" style="margin:0">No claims yet.</p></section>{% endif %}
+  {% else %}
+  <section class="card"><p class="muted" style="margin:0">No record found for {{ asha_id }}.</p></section>
+  {% endif %}
+</main>
+</body>
+</html>
