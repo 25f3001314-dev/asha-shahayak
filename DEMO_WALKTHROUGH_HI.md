@@ -159,6 +159,26 @@ curl -s -X POST http://127.0.0.1:8000/dashboard/notices/csv/preview -H "Authoriz
 - दावा, और नीचे 11 चरणों की सूची (गतिविधि दर्ज होना, वाउचर जमा, ANM सत्यापन, BCPM प्रविष्टि, MOIC, BAM, FAMS, PFMS, भुगतान निर्देश, बैंक का जवाब, मिलान)। हर चरण पर "SYNTHETIC" और "डेमो डेटा" लिखा होता है।
 - "Paid (confirmed): UNKNOWN": भुगतान की पुष्टि नहीं, क्योंकि यह डेमो है।
 
+## भाग 5: WhatsApp फ़ोटो से दावा (तकनीकी, mock-tested)
+
+इस हिस्से का कोड image/PDF संदेश लेता है, पहले छोटी receipt भेजता है और फिर सुरक्षित background काम करता है। पढ़े हुए फ़ॉर्म में समस्या हो तो ASHA को हिंदी में बताया जाता है; दावा तभी बनता है जब जानकारी ठीक हो और ASHA साफ़ तौर पर `हाँ` कहे। इसके बाद दावा मौजूदा ANM → BCPM → MOIC क्रम में जाता है। इस flow में भुगतान, gap-जाँच, शिकायत या BAM कार्रवाई नहीं होती।
+
+यह लाइव WhatsApp/Sarvam demo नहीं है। असली फ़ॉर्म की तस्वीरें checkout में उपलब्ध नहीं थीं, इसलिए फ़ोटो के कॉलम का मिलान अभी बाकी है। नीचे के automated checks **mock-tested/offline** हैं; वे Meta/Sarvam की live connectivity या OCR accuracy साबित नहीं करते।
+
+1. `.env` में `ASHA_INTEGRATION_ENCRYPTION_KEYS` (Fernet key), `ASHA_SESSION_SALT`, `ASHA_SARVAM_API_KEY`, और Meta webhook की चारों credentials भरें। फ़ोटो storage encrypted key के बिना बंद रहता है।
+2. केवल अलग-थलग demo के लिए `ASHA_DEMO_MODE=1` लगाएँ। इससे सिर्फ़ A5 ₹100, A12 ₹200 और A40 ₹50 की काल्पनिक **डेमो दरें** चलती हैं; इन्हें आधिकारिक दर न मानें। असली deployment में इसे unset/`0` रखें।
+3. Signed-in, सही jurisdiction वाले MOIC खाते से `/dashboard/photo-claims` खोलें। मूल फ़ोटो, पढ़ा हुआ डेटा और चेतावनियाँ देखें; मंज़ूर/अस्वीकार/लौटाने के लिए कारण देना ज़रूरी है।
+4. Status संदेश क्रम से कतार में रखे जाते हैं और ASHA के अगले verified inbound message पर भेजे जाते हैं। Text के साथ आवाज़ तभी बनेगी जब Sarvam TTS और WhatsApp replies configured हों।
+5. केवल synthetic `DEMO-ASHA-*` दावे पर ANM और BCPM चरण चलाने के लिए, database में pending demo claim का UUID लेकर चलाएँ:
+
+   ```bash
+   set -a; . demo_run/.env.demo; set +a
+   export ASHA_DATABASE_PATH="$PWD/demo_run/app.sqlite3" ASHA_DATABASE_URL="" DATABASE_URL="" ASHA_DEMO_MODE=1
+   python -m asha_shahayak.cli demo-fast-forward --claim-id <claim-uuid>
+   ```
+
+   यह केवल `ZZ` state के synthetic worker और demo ANM/BCPM accounts वाला pending claim स्वीकारता है; प्रत्येक निर्णय पर `SYNTHETIC/डेमो` निशान रहता है। किसी असली claim या भुगतान पर इसका असर नहीं होता। CSV v2 के लिखित नियम और sample अलग से [`docs/CSV_RULE_V2_HI.md`](docs/CSV_RULE_V2_HI.md) और [`docs/samples/status_v2_sample.csv`](docs/samples/status_v2_sample.csv) में हैं; KIRO Section F उपलब्ध न होने से वे photo-intake का contract नहीं हैं।
+
 ## जो इस डेमो में असली नहीं है
 
 - सरकारी सिस्टम (FAMS, PFMS, बैंक, BCPM पोर्टल) से कोई कनेक्शन नहीं।

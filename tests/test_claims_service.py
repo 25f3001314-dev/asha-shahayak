@@ -104,6 +104,37 @@ def test_claim_is_built_from_activities_with_sample_rate_math(world):
     assert view["payment"]["confirmed"] is False and view["waiting_for_role"] == "anm"
 
 
+def test_monthly_summary_claim_uses_period_not_a_fabricated_work_date(world):
+    w = world
+    principal = Principal(
+        username="whatsapp-intake",
+        role=Role.ASHA,
+        permissions=frozenset({Permission.CLAIMS_RECORD}),
+        auth_method="whatsapp-intake",
+        asha_id=w["worker"].asha_id,
+    )
+    activity = cs.record_activity(
+        w["db"],
+        principal,
+        w["worker"],
+        activity_type="immunization",
+        activity_date=None,
+        period_year=2026,
+        period_month=3,
+        quantity=4,
+        external_ref="photo-intake:test:activity:1",
+        evidence_ref="photo-intake:test",
+    ).activity
+
+    claim = cs.build_claim(w["db"], principal, w["worker"], 2026, 3, now=NOW).claim
+
+    assert activity.activity_date is None
+    item = w["db"].scalar(sa.select(models.ClaimItem).where(models.ClaimItem.claim_id == claim.id))
+    assert item.quantity == 4 and item.calculated_amount_paise == 40_000
+    assert item.calculation_evidence["reporting_period"] == "2026-03"
+    assert "activity_date" not in item.calculation_evidence
+
+
 def test_official_rate_is_marked_official(world):
     w = world
     w["db"].execute(sa.text("update rate_card_versions set status='retired'"))

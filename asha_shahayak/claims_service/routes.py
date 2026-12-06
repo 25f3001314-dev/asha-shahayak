@@ -33,6 +33,7 @@ class ActivityIn(BaseModel):
     asha_id: str | None = Field(default=None, max_length=64)  # officers only; an ASHA is herself
     activity_type: str = Field(max_length=32)
     activity_date: date
+    quantity: int = Field(default=1, ge=1, le=50_000)
     beneficiary_ref: str | None = Field(default=None, max_length=120)
     external_ref: str | None = Field(default=None, max_length=160)
 
@@ -100,7 +101,7 @@ async def record_activity(
         result = service.record_activity(
             db, principal, _worker(db, principal, body.asha_id), activity_type=body.activity_type,
             activity_date=body.activity_date, beneficiary_ref=body.beneficiary_ref,
-            external_ref=body.external_ref)
+            external_ref=body.external_ref, quantity=body.quantity)
         return {"activity_id": str(result.activity.id), "created": result.created,
                 "already_recorded": result.duplicate_of_existing or not result.created,
                 "period": f"{result.activity.period_year}-{result.activity.period_month:02d}",
