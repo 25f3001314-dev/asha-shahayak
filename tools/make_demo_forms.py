@@ -1,6 +1,7 @@
 """Write hand-filled demo copies of the printed incentive form (demo_forms/base_page1.jpg).
 
 Usage: python tools/make_demo_forms.py [ASHA-101] ["Sunita Devi"] [11/2026]
+       python tools/make_demo_forms.py --monthly ASHA-106 "Sunita Devi"   (3 correct forms, 3 months)
 The numbers are fictional test data. Each file shows a different way a real photo can go.
 """
 import sys
@@ -43,7 +44,27 @@ def header(im, asha_id, name, month):
         put(im, 1316, 40, month, 17)
 
 
+def monthly(asha_id, name):
+    """Three correct forms for three different months (a claim is one per month)."""
+    sets = {
+        "9": ("09/2026", [(1, 3, 600), (2, 2, 300), (4, 1, 300)]),
+        "10": ("10/2026", [(1, 2, 400), (3, 2, 300), (5, 2, 600), (9, 1, 100)]),
+        "11": ("11/2026", [(2, 4, 600), (6, 1, 300), (7, 2, 600)]),
+    }
+    for key, (month, rows) in sets.items():
+        im = Image.open(HERE / "base_page1.jpg").convert("RGB")
+        header(im, asha_id, name, month)
+        for serial, qty, total in rows:
+            row(im, serial, qty, total)
+        out = HERE / f"{asha_id.lower().replace('-', '')}_{month.replace('/', '-')}.jpg"
+        im.save(out, quality=88)
+        print("wrote", out)
+
+
 def main():
+    if "--monthly" in sys.argv:
+        args = [a for a in sys.argv[1:] if a != "--monthly"]
+        return monthly(args[0] if args else "ASHA-106", args[1] if len(args) > 1 else "Sunita Devi")
     asha_id = sys.argv[1] if len(sys.argv) > 1 else "ASHA-101"
     name = sys.argv[2] if len(sys.argv) > 2 else "Sunita Devi"
     month = sys.argv[3] if len(sys.argv) > 3 else "11/2026"
