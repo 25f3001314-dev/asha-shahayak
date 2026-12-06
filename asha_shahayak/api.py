@@ -26,6 +26,7 @@ from .government_integration.console_routes import page_router as console_page_r
 from .complaints import ComplaintStore
 from .data_handler import CsvDataHandler
 from .dashboard import router as dashboard_router
+from .officer_flow import router as officer_flow_router
 from .db.engine import dispose_engines, ensure_schema, session_scope
 from .middleware import RequestContextMiddleware
 from .reconciliation import reconcile_saved_text
@@ -139,6 +140,7 @@ app.include_router(claims_router)
 app.include_router(console_router)
 app.include_router(console_page_router)
 app.include_router(dashboard_router)
+app.include_router(officer_flow_router)
 app.include_router(whatsapp_router)
 # /chat, /api/health, /api/text, /api/voice: off unless ASHA_DEMO_ENABLED, and every
 # data route needs a signed-in user. See demo_test_bot/main.py.

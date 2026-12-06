@@ -76,9 +76,9 @@ def _state(run_dir):
 def test_prepare_builds_everything_and_is_idempotent(tmp_path, clean_env):
     run = demo_up.prepare(tmp_path / "demo_run")
     assert run.created_secrets and run.story_loaded
-    assert run.users_created == ["demo-moic", "demo-bcpm", "demo-asha1"]
+    assert run.users_created == ["demo-moic", "demo-bcpm", "demo-bam", "demo-asha1"]
     before = _state(tmp_path)
-    assert {"demo-moic", "demo-bcpm", "demo-asha1"} <= set(before[0]) and before[1] >= 5
+    assert {"demo-moic", "demo-bcpm", "demo-bam", "demo-asha1"} <= set(before[0]) and before[1] >= 5
 
     again = demo_up.prepare(tmp_path / "demo_run")
     assert not again.created_secrets and not again.story_loaded and again.users_created == []
@@ -96,7 +96,7 @@ def test_a_recreated_secrets_file_resets_only_the_demo_passwords(tmp_path, clean
     (tmp_path / "demo_run" / ".env.demo").unlink()
     again = demo_up.prepare(tmp_path / "demo_run")
     assert again.password != run.password and again.created_secrets
-    assert all("password reset" in name for name in again.users_created) and len(again.users_created) == 3
+    assert all("password reset" in name for name in again.users_created) and len(again.users_created) == 4
     from asha_shahayak.auth.passwords import verify_password
 
     with session_scope(get_settings()) as db:

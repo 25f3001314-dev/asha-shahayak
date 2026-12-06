@@ -27,7 +27,7 @@ async def test_the_portal_is_short_and_keeps_its_controls(client, make_user):
     assert "updated <span" in text and "Sign out" in text and CSRF_FIELD.search(text)
     assert 'action="/dashboard/data"' in text and 'action="/dashboard/registry/reset"' in text
     assert text.count("<summary>CSV format</summary>") == 1
-    assert text.count("No entries yet") == 4
+    assert "No entries yet" not in text
     visible = re.sub(r"<(script|style)\b.*?</\1>", "", text, flags=re.S)
     visible = re.sub(r"<[^>]+>", " ", visible)
     assert len(visible.split()) < 450, "the portal copy has grown again"

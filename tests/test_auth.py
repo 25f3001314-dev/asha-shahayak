@@ -292,12 +292,13 @@ EXPECTED = {
     Role.MOIC: {
         Permission.AUTH_SELF, Permission.DASHBOARD_VIEW, Permission.DASHBOARD_UPLOAD,
         Permission.DASHBOARD_REGISTRY_RESET, Permission.DASHBOARD_REVIEW_COMPLAINTS,
-        Permission.TRACKING_MOIC, Permission.CLAIMS_APPROVE,
+        Permission.TRACKING_MOIC, Permission.CLAIMS_APPROVE, Permission.STATUS_DECIDE,
     },
     Role.BAM: {
         Permission.AUTH_SELF, Permission.PAYMENTS_IMPORT, Permission.PAYMENTS_ATTEST,
         Permission.LEDGER_READ, Permission.RECONCILE_VIEW, Permission.RECONCILE_RUN,
         Permission.RECONCILE_RESOLVE, Permission.TRACKING_BAM, Permission.CLAIMS_PROCESS,
+        Permission.STATUS_FUND,
     },
     Role.DISTRICT_OFFICER: {
         Permission.AUTH_SELF, Permission.LEDGER_READ, Permission.RECONCILE_VIEW, Permission.TRACKING_REGION,

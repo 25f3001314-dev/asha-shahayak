@@ -239,6 +239,12 @@ def payment_status_reply(asha_id: str) -> tuple[str, FactSet]:
             lines.append(
                 f"{month} में {head} के {amount} रुपये{on_date} आपको मिल चुके हैं।"
             )
+        elif stage == "rejected":
+            reason = str(row.get("remark") or "").strip()
+            lines.append(
+                f"{month} में {head} का दावा MOIC ने अस्वीकृत कर दिया है"
+                + (f" (कारण: {reason})।" if reason else "।")
+            )
         elif stage == "bam_pending":
             pending_total += amount
             lines.append(
