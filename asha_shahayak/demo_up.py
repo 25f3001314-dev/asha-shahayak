@@ -26,8 +26,12 @@ LOGIN_USERNAME = "demo-moic"
 DEMO_USERS = (
     ("demo-moic", "moic", {}, "Demo MOIC"),
     ("demo-bcpm", "bcpm", {}, "Demo BCPM"),
+    ("demo-anm", "anm", {}, "Demo ANM"),
     ("demo-asha1", "asha", {"asha_id": "DEMO-ASHA-001"}, "Demo ASHA 1"),
 )
+# The monthly form photo is read by an offline script and the claim flow is switched on.
+PHOTO_DEMO_ENV = {"ASHA_PHOTO_CLAIMS_ENABLED": "1", "ASHA_DEMO_MODE": "1"}
+FAST_FORWARD_MARK = "SYNTHETIC / डेमो: demo ANM/BCPM खाते से चरण पूरा किया"
 # Test numbers for the five demo ASHAs (stored only as salted hashes).
 DEMO_PHONES = {f"DEMO-ASHA-00{n}": f"91980000000{n}" for n in range(1, 6)}
 SECRET_NAMES = (
@@ -93,6 +97,9 @@ def apply_environment(values: dict[str, str], directory: Path) -> str:
     os.environ["ASHA_COOKIE_SECURE"] = "false"  # plain http (localhost or a forwarded port)
     os.environ["ASHA_DEMO_ENABLED"] = "true"
     os.environ["ASHA_DEMO_LOGIN_USERNAME"] = LOGIN_USERNAME
+    os.environ.update(PHOTO_DEMO_ENV)
+    # The offline reader by default. The operator may choose sarvam (needs ASHA_SARVAM_API_KEY).
+    os.environ.setdefault("ASHA_DOC_READER", "mock")
     # Never write into a real platform database: only an explicit ASHA_DATABASE_PATH is honoured.
     os.environ["ASHA_DATABASE_URL"] = ""
     os.environ["DATABASE_URL"] = ""
@@ -146,11 +153,82 @@ def prepare(directory: Path) -> DemoRun:
                 user.locked_until = None
                 users_created.append(f"{username} (password reset)")
 
+    _assign_demo_officers(settings)
     registry = AshaRegistry(settings.database_path, settings.session_salt)
     for asha_id, phone in DEMO_PHONES.items():
         registry.import_csv(f"asha_id,phone_number\n{asha_id},{phone}\n".encode())
         registry.bind_sender(asha_id, phone)
     return DemoRun(directory, database_path, password, created, story_loaded, users_created)
+
+
+def _assign_demo_officers(settings) -> None:
+    """Point the demo ASHAs (ZZ only) at the demo ANM and BCPM accounts, so those accounts can
+    verify their claims. An assignment to a real (non-demo) officer is never changed."""
+    from .db.engine import session_scope
+    from .db.models import User, Worker
+
+    with session_scope(settings) as db:
+        users = {r: db.scalar(sa.select(User).where(User.username == f"demo-{r}")) for r in ("anm", "bcpm")}
+        if not all(users.values()):
+            return
+        no_login = {u.id for u in db.scalars(sa.select(User).where(
+            User.state_code == DEMO_STATE, User.username.in_(("demo-anm-zz", "demo-bcpm-zz"))))}
+        for worker in db.scalars(sa.select(Worker).where(
+                Worker.state_code == DEMO_STATE, Worker.asha_id.like("DEMO-ASHA-%"))):
+            for column, role in (("assigned_anm_user_id", "anm"), ("assigned_bcpm_user_id", "bcpm")):
+                current = getattr(worker, column)
+                if current is None or current in no_login:
+                    setattr(worker, column, users[role].id)
+
+
+def fast_forward(settings, claim_number: str | None = None, stop_after: str = "bcpm") -> list[dict]:
+    """Move demo claims through the ANM and BCPM steps with the real transition (every check
+    runs: role, scope, order, maker-checker, version). Demo ASHAs in state ZZ only. Each step
+    carries a SYNTHETIC / डेमो remark and is audited. Returns one dict per step taken."""
+    from .audit import record_audit
+    from .auth.permissions import ROLE_PERMISSIONS
+    from .auth.principal import Principal
+    from .claims_service import ADVANCE, ClaimError, transition
+    from .db.engine import session_scope
+    from .db.enums import ClaimStatus, Role
+    from .db.models import Claim, User, Worker
+
+    steps = (("anm", ClaimStatus.ANM_VERIFICATION_PENDING.value), ("bcpm", ClaimStatus.ANM_VERIFIED.value))
+    taken: list[dict] = []
+    with session_scope(settings) as db:
+        officers = {}
+        for key in ("anm", "bcpm"):
+            user = db.scalar(sa.select(User).where(User.username == f"demo-{key}"))
+            if user is None or (user.state_code or "").upper() != DEMO_STATE:
+                raise RuntimeError(f"demo account demo-{key} is missing; run demo-up first")
+            role = Role(user.role)
+            officers[key] = Principal(
+                username=user.username, role=role, permissions=ROLE_PERMISSIONS[role], auth_method="demo-fast-forward",
+                user_id=user.id, state_code=user.state_code, district_code=user.district_code,
+                block_code=user.block_code)
+        query = sa.select(Claim).join(Worker, Worker.id == Claim.worker_id).where(
+            Worker.state_code == DEMO_STATE, Worker.asha_id.like("DEMO-ASHA-%"),
+            Claim.status.in_([s[1] for s in steps]))
+        if claim_number:
+            query = query.where(Claim.claim_number == claim_number)
+        for claim in db.scalars(query.order_by(Claim.created_at)).all():
+            for key, status in steps:
+                if claim.status != status:
+                    continue
+                if key == "bcpm" and stop_after == "anm":
+                    break
+                principal = officers[key]
+                try:
+                    transition(db, principal, claim, key, ADVANCE, remarks=FAST_FORWARD_MARK,
+                               expected_version=claim.version)
+                except ClaimError as error:
+                    raise RuntimeError(f"{claim.claim_number}: {error.code} ({error.message})") from error
+                record_audit(db, action="demo.fast_forward", principal=principal, resource_type="claim",
+                             resource_id=str(claim.id), detail={"mark": "SYNTHETIC", "step": key,
+                                                                "claim_number": claim.claim_number})
+                db.flush()
+                taken.append({"claim_number": claim.claim_number, "step": key, "now": claim.status})
+    return taken
 
 
 def banner(run: DemoRun, port: int) -> str:
@@ -161,7 +239,10 @@ def banner(run: DemoRun, port: int) -> str:
         f"  Username     : {LOGIN_USERNAME}   Password: {run.password}   (the form is pre-filled)",
         f"  Settings     : {run.directory / ENV_FILE} (reused on every restart)",
         f"  Database     : {run.database_path}",
-        "  Other demo users: demo-bcpm, demo-asha1 (same password)",
+        "  Other demo users: demo-bcpm, demo-anm, demo-asha1 (same password; demo-asha1 is the ASHA)",
+        "  Photo claims : ON, form reader = " + os.environ.get("ASHA_DOC_READER", "mock")
+        + " (offline script: 1st photo has a missing item, later photos are complete). Demo rates, not official.",
+        "  Move a claim to the MOIC step: python -m asha_shahayak.cli demo-fast-forward",
         "",
     ])
 

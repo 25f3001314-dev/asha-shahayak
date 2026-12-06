@@ -286,6 +286,8 @@ class PhotoClaimService:
 
         try:
             reader = self._reader or build_reader(self.settings)
+            if hasattr(reader, "bind"):  # the demo script writes the bound ASHA's ID on its form
+                reader.bind(worker.asha_id)
             form = reader.read(content, media_type)
             if not isinstance(form, ExtractedForm):
                 raise ReaderError("malformed", "not a form")

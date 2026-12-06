@@ -450,6 +450,10 @@ def build_reader(settings: Settings) -> DocumentReader:
             settings.sarvam_api_key, timeout_s=settings.doc_ai_timeout_seconds, poll_s=settings.doc_ai_poll_seconds)
     if name == "gemini":
         return GeminiDocumentReader(settings.gemini_api_key.get_secret_value(), settings.gemini_model)
+    if name == "mock" and settings.demo_mode:
+        from .demo_reader import shared_demo_reader
+
+        return shared_demo_reader()
     if name == "mock":
         raise ReaderError("unavailable", "the mock reader must be passed in by the caller")
     raise ReaderError("unavailable", f"unknown reader {name!r}")

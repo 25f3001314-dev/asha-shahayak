@@ -7,6 +7,7 @@
   demo-story [--state ZZ]     build example worker journeys (badged "डेमो डेटा", never a payment)
   demo-register --phone N     bind a demo ASHA (DEMO-ASHA-*) to a test phone so WhatsApp replies can be tried
   demo-up [--prepare-only]    one command: secrets, database, demo data, demo users, then the server
+  demo-fast-forward           move demo claims through the ANM and BCPM steps (real checks, SYNTHETIC mark)
   demo-ask --phone N "text"   print the reply the WhatsApp bot would give (no Meta, nothing is sent)
 """
 
@@ -156,6 +157,22 @@ def _demo_up(args: argparse.Namespace) -> int:
     return 0
 
 
+def _demo_fast_forward(args: argparse.Namespace) -> int:
+    """Demo only: do the ANM and BCPM steps with the demo accounts so the claim reaches the MOIC.
+    Uses the same transition as the real officers; nothing is skipped or loosened."""
+    from . import demo_up
+
+    settings = get_settings()
+    if not settings.demo_mode:
+        raise SystemExit("demo-fast-forward needs ASHA_DEMO_MODE=1 (the demo launcher sets it)")
+    try:
+        taken = demo_up.fast_forward(settings, args.claim, "anm" if args.anm_only else "bcpm")
+    except RuntimeError as error:
+        raise SystemExit(f"demo-fast-forward failed: {error}") from error
+    print(json.dumps({"mark": "SYNTHETIC / डेमो", "steps": taken}, indent=2, ensure_ascii=False))
+    return 0
+
+
 def _delay_alerts(args: argparse.Namespace) -> int:
     from .notices import NoticeStore, delay_alerts, preview, queue_notices
 
@@ -253,6 +270,11 @@ def main(argv: list[str] | None = None) -> int:
     purge = sub.add_parser("purge-notices", help="delete sent and failed notices older than N days (queued stay)")
     purge.add_argument("--days", type=int, default=90)
     purge.set_defaults(func=_purge_notices)
+
+    fast = sub.add_parser("demo-fast-forward", help="demo only: ANM and BCPM steps via the demo accounts")
+    fast.add_argument("--claim", help="one claim number (default: every waiting demo claim)")
+    fast.add_argument("--anm-only", action="store_true", help="stop after the ANM step")
+    fast.set_defaults(func=_demo_fast_forward)
 
     args = parser.parse_args(argv)
     return args.func(args)

@@ -76,9 +76,9 @@ def _state(run_dir):
 def test_prepare_builds_everything_and_is_idempotent(tmp_path, clean_env):
     run = demo_up.prepare(tmp_path / "demo_run")
     assert run.created_secrets and run.story_loaded
-    assert run.users_created == ["demo-moic", "demo-bcpm", "demo-asha1"]
+    assert run.users_created == ["demo-moic", "demo-bcpm", "demo-anm", "demo-asha1"]
     before = _state(tmp_path)
-    assert {"demo-moic", "demo-bcpm", "demo-asha1"} <= set(before[0]) and before[1] >= 5
+    assert {"demo-moic", "demo-bcpm", "demo-anm", "demo-asha1"} <= set(before[0]) and before[1] >= 5
 
     again = demo_up.prepare(tmp_path / "demo_run")
     assert not again.created_secrets and not again.story_loaded and again.users_created == []
@@ -96,7 +96,7 @@ def test_a_recreated_secrets_file_resets_only_the_demo_passwords(tmp_path, clean
     (tmp_path / "demo_run" / ".env.demo").unlink()
     again = demo_up.prepare(tmp_path / "demo_run")
     assert again.password != run.password and again.created_secrets
-    assert all("password reset" in name for name in again.users_created) and len(again.users_created) == 3
+    assert all("password reset" in name for name in again.users_created) and len(again.users_created) == 4
     from asha_shahayak.auth.passwords import verify_password
 
     with session_scope(get_settings()) as db:
@@ -124,3 +124,27 @@ def test_cli_demo_up_prepare_only_prints_the_login(tmp_path, clean_env, capsys):
     out = capsys.readouterr().out
     password = demo_up.read_env_file(tmp_path / "d" / ".env.demo")["ASHA_DEMO_LOGIN_PASSWORD"]
     assert "demo-moic" in out and password in out and ":9123/dashboard/login" in out
+
+
+def test_the_launcher_turns_photo_claims_on_with_the_offline_reader(tmp_path, clean_env):
+    demo_up.prepare(tmp_path / "demo_run")
+    settings = get_settings()
+    assert settings.photo_claims_enabled and settings.demo_mode and settings.doc_reader == "mock"
+    from asha_shahayak.claims_intake.readers import build_reader
+
+    assert build_reader(settings).name == "mock"
+
+
+def test_an_operator_choice_of_reader_is_kept(tmp_path, clean_env):
+    clean_env["ASHA_DOC_READER"] = "sarvam"
+    demo_up.prepare(tmp_path / "demo_run")
+    assert get_settings().doc_reader == "sarvam"
+
+
+def test_demo_asha_claims_can_be_verified_by_the_demo_anm_and_bcpm(tmp_path, clean_env):
+    demo_up.prepare(tmp_path / "demo_run")
+    with session_scope(get_settings()) as db:
+        anm = db.scalar(sa.select(User.id).where(User.username == "demo-anm"))
+        bcpm = db.scalar(sa.select(User.id).where(User.username == "demo-bcpm"))
+        workers = db.scalars(sa.select(Worker).where(Worker.asha_id.like("DEMO-ASHA-%"))).all()
+        assert workers and all(w.assigned_anm_user_id == anm and w.assigned_bcpm_user_id == bcpm for w in workers)
