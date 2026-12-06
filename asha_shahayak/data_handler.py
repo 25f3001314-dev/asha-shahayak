@@ -52,7 +52,7 @@ class CsvDataHandler:
         rows = self.status[self.status["asha_id"] == asha_id].copy()
         for column in ("claimed_amount", "approved_amount"):
             rows[column] = pd.to_numeric(rows[column], errors="coerce").fillna(0)
-        pending = rows[rows["stage"].isin(["anm_pending", "moic_pending"])]
+        pending = rows[rows["stage"].isin(["anm_pending", "bcpm_pending", "moic_pending"])]
         return {
             "asha_id": asha_id,
             "total_claimed_amount": float(rows["claimed_amount"].sum()),

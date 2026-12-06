@@ -1,4 +1,5 @@
 import logging
+import re
 import tempfile
 import uuid
 from functools import partial
@@ -15,6 +16,8 @@ from starlette.datastructures import UploadFile as FormUpload
 from .audit import record_audit
 from .claims_intake import review
 from .claims_intake.store import read_photo
+from .claims_intake.validation import _TEXT as _FLAG_TEXT
+from .claims_intake.validation import active_rate_card
 from .claims_service import ADVANCE, REJECT, RETURN, ClaimError, transition
 from .auth.dependencies import COOKIE_NAME, authenticate_request, require_permission
 from .auth.permissions import Permission
@@ -79,6 +82,19 @@ def pending_claims(settings: Settings, principal: Principal) -> list[dict]:
         return review.pending_for_moic(db, principal)
 
 
+def _flag_notes(row: dict) -> list[str]:
+    """Hindi reasons (checks failed, or info notes) of a v2 status row; empty for other rows."""
+    if row.get("source") != "v2":
+        return []
+    notes = []
+    for code in (row.get("row_flags") or "").split(","):
+        if code in _FLAG_TEXT:
+            text = _FLAG_TEXT[code][1]
+            text = re.sub(r"^पंक्ति \{row\}( \(\{serial\}\))?:? ", "", text)
+            notes.append(text)
+    return notes
+
+
 def page_data(settings: Settings, principal: Principal) -> dict:
     complaint_store = ComplaintStore(settings.database_path)
     ledger = Ledger(settings.database_path, settings.receipt_prefix)
@@ -107,6 +123,10 @@ def page_data(settings: Settings, principal: Principal) -> dict:
                     "unit_count": row.get("unit_count", ""),
                     "stage": row.get("stage", ""),
                     "stage_date": row.get("stage_date", ""),
+                    "units": row.get("units", ""),
+                    "remark": row.get("remark", ""),
+                    "flagged": bool(row.get("flagged")),
+                    "flags_hi": _flag_notes(row),
                 }
             )
     uses_cookie = principal.auth_method == "cookie" and principal.session_id is not None
@@ -306,7 +326,9 @@ async def upload_status(
     content = await read_upload(await read_form(request), "file")
     outcome = {"result": "rejected"}
     try:
-        count = StatusStore(settings.database_path).import_csv(content)
+        known = AshaRegistry(settings.database_path, settings.session_salt).ids()
+        count = StatusStore(settings.database_path).import_csv(
+            content, rates=active_rate_card(settings), registered_ids=known or None)
         data = page_data(settings, principal)
         data["message"] = f"{count} status rows stored"
         outcome = {"result": "stored", "rows": count}
@@ -408,12 +430,13 @@ async def upload_dashboard_data(
         with tempfile.TemporaryDirectory() as directory:
             validation_path = str(Path(directory) / "validation.sqlite3")
             AshaRegistry(validation_path, settings.session_salt).import_csv(registry_content)
-            StatusStore(validation_path).import_csv(status_content)
+            StatusStore(validation_path).import_csv(status_content)  # format errors stop here
         registry_count = AshaRegistry(
             settings.database_path, settings.session_salt
         ).import_csv(registry_content, replace=True)
         status_count = StatusStore(settings.database_path).import_csv(
-            status_content, replace=True
+            status_content, replace=True, rates=active_rate_card(settings),
+            registered_ids=AshaRegistry(settings.database_path, settings.session_salt).ids() or None,
         )
         message = (
             f"Uploaded {registry_count} ASHA registrations and "

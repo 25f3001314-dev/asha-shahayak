@@ -28,7 +28,7 @@ from .session import QueryMemory, sender_hash
 from .reconciliation import reconcile_saved_text
 from .registry import AshaRegistry
 from .storage import IntakeStore
-from .status import STAGE_LABELS, StatusStore, voucher_claim_line
+from .status import StatusStore, row_is_flagged, stage_words, v2_note_line, voucher_claim_line
 from .tts import synthesize_hindi
 from .validator import safe_fallback, validate_reply
 from .government_integration.dashboards.voice_status import (
@@ -224,20 +224,24 @@ def build_reply(result: dict, receipt_id: str) -> str:
     status = result.get("officer_status")
     if status:
         stage = status["stage"]
-        if stage == "paid":
+        if stage == "paid" and not row_is_flagged(status):
             lines.append(
                 f"ब्लॉक रिकॉर्ड में भुगतान हो चुका है: ₹{status['approved_amount']}। "
                 f"स्थिति की तारीख: {status.get('stage_date') or 'तारीख नहीं दी गई'}।"
             )
         else:
-            lines.append(f"ब्लॉक रिकॉर्ड में स्थिति: {STAGE_LABELS[stage]}।")
+            lines.append(f"ब्लॉक रिकॉर्ड में स्थिति: {stage_words(status)}।")
             voucher_line = voucher_claim_line(status)
             if voucher_line:
                 lines.append(voucher_line)
-            lines.append(
-                "सामान्य चक्र के अनुसार, पक्का नहीं: 20 तारीख ANM voucher, "
-                "28 तारीख MOIC approval, अगले महीने की 5 तारीख BAM payment।"
-            )
+            note = v2_note_line(status)
+            if note:
+                lines.append(note)
+            if stage not in ("returned", "rejected"):
+                lines.append(
+                    "सामान्य चक्र के अनुसार, पक्का नहीं: 20 तारीख ANM voucher, "
+                    "28 तारीख MOIC approval, अगले महीने की 5 तारीख BAM payment।"
+                )
     elif result.get("officer_status_checked"):
         lines.append("इस मद की प्रविष्टि ब्लॉक के रिकॉर्ड में नहीं मिली।")
     elif result.get("identity_unverified"):

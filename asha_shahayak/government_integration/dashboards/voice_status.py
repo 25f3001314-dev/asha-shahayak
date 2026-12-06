@@ -22,7 +22,7 @@ from ...db.base import utcnow
 from ...db.engine import session_scope
 from ...db.models import Claim, PaymentEventDetail, Worker
 from ...factset import EvidenceState, Fact, FactSet
-from ...status import STAGE_LABELS, StatusStore, voucher_claim_line
+from ...status import STAGE_LABELS, StatusStore, row_is_flagged, stage_words, v2_note_line, voucher_claim_line
 from ...validator import safe_fallback, validate_reply
 from ..access import StateScope
 from ..demo_marker import BADGE_HI, NOTE_HI, demo_claim_ids
@@ -251,15 +251,18 @@ def officer_status_lines(rows: list[dict], limit: int = STATEMENT_MAX_MONTHS) ->
         facts = [Fact("payment_status", row["stage"], EvidenceState.VERIFIED, "block_csv"),
                  Fact("block_stage", row["stage"], EvidenceState.VERIFIED, "block_csv"),
                  Fact("block_head", row["head"], EvidenceState.VERIFIED, "block_csv")]
-        if row["stage"] == "paid":
+        if row["stage"] == "paid" and not row_is_flagged(row):
             facts.append(Fact("approved_amount", row["approved_amount"], EvidenceState.VERIFIED, "block_csv"))
             line = f"{label}: ब्लॉक रिकॉर्ड में भुगतान हो चुका है: ₹{row['approved_amount']}।"
         else:
-            line = f"{label}: ब्लॉक रिकॉर्ड में स्थिति: {STAGE_LABELS[row['stage']]}।"
+            line = f"{label}: ब्लॉक रिकॉर्ड में स्थिति: {stage_words(row)}।"
             claim = voucher_claim_line(row)
             if claim:
                 facts.append(Fact("claimed_amount", row["claimed_amount"], EvidenceState.VERIFIED, "block_csv"))
                 line = f"{line} {claim}"
+            note = v2_note_line(row)
+            if note:
+                line = f"{line} {note}"
         out.append((line, FactSet(tuple(facts))))
         if len(out) >= limit:
             break

@@ -65,6 +65,10 @@ def factset_from_result(result: dict[str, Any]) -> FactSet:
                 facts.append(
                     Fact(name, officer_status[name], EvidenceState.VERIFIED, "block_csv")
                 )
+        if officer_status.get("remark"):
+            facts.append(Fact("block_remark", officer_status["remark"], EvidenceState.VERIFIED, "block_csv"))
+        if officer_status.get("flagged"):
+            facts.append(Fact("block_row_under_check", True, EvidenceState.VERIFIED, "block_csv"))
         if officer_status.get("stage_date"):
             facts.append(
                 Fact("stage_date", officer_status["stage_date"], EvidenceState.VERIFIED, "block_csv")

@@ -61,7 +61,7 @@
   </style>
 </head>
 <body>
-{% set stage_text = {"anm_pending":"ANM voucher pending","moic_pending":"MOIC approval pending","bam_pending":"BAM payment pending","paid":"Payment complete"} %}
+{% set stage_text = {"anm_pending":"ANM voucher pending","moic_pending":"MOIC approval pending","bam_pending":"BAM payment pending","bcpm_pending":"BCPM verification pending","returned":"सुधार के लिए लौटाया गया","rejected":"अस्वीकृत","paid":"Payment complete"} %}
 <main class="shell">
   <header>
     <h1>MOIC Portal</h1>
@@ -183,8 +183,23 @@ ASHA-104,march,vaccination,300,300,paid,2026-03-28</pre>
           <li><code>anm_pending</code> ANM voucher pending</li>
           <li><code>moic_pending</code> MOIC approval pending</li>
           <li><code>bam_pending</code> BAM payment pending</li>
-          <li><code>paid</code> payment complete (status file only)</li>
+          <li><code>paid</code> payment complete (status file and form file only)</li>
+          <li><code>bcpm_pending</code> BCPM verification pending (form file only)</li>
+          <li><code>returned</code> सुधार के लिए लौटाया गया (form file only)</li>
+          <li><code>rejected</code> अस्वीकृत (form file only)</li>
         </ul>
+
+        <h3>फ़ॉर्म वाली फ़ाइल (नियम v2): एक पंक्ति = एक ASHA, एक महीना, फ़ॉर्म की एक गतिविधि</h3>
+        <pre>asha_id,month,head,units,claimed_amount,approved_amount,stage,stage_date,remark</pre>
+        <ul>
+          <li><code>head</code>: फ़ॉर्म की क्रम संख्या के आगे <code>A</code> (A1 से A74), जैसे <code>A12</code>। पुराने नाम (जैसे <code>vaccination</code>) भी चलते हैं, तब <code>units</code> खाली रह सकता है।</li>
+          <li><code>units</code>: माह में किया गया कार्य, पूरी गिनती (0, 1, 2...)। दशमलव या ऋणात्मक संख्या पर पूरी फ़ाइल रुक जाती है।</li>
+          <li><code>claimed_amount</code>: "आशा द्वारा" राशि। <code>approved_amount</code>: "BCPM द्वारा" राशि। दर फ़ाइल में नहीं लिखी जाती, वह रेट-सूची से आती है।</li>
+          <li><code>stage</code>: <code>anm_pending</code>, <code>bcpm_pending</code>, <code>moic_pending</code>, <code>bam_pending</code>, <code>paid</code>, <code>returned</code>, <code>rejected</code>। <code>returned</code> और <code>rejected</code> पर <code>remark</code> ज़रूरी है और <code>approved_amount</code> 0 होना चाहिए।</li>
+          <li>फ़ॉर्मेट की ग़लती (header, महीना, stage, संख्या, <code>head</code>, तारीख़, खाली <code>remark</code>) पर पूरी फ़ाइल पंक्ति संख्या के साथ रुकती है। अर्थ की ग़लती (राशि का हिसाब नहीं बैठना, दोहराई पंक्ति, ASHA रजिस्ट्री में नहीं) पर फ़ाइल चलती है और वह पंक्ति "जाँच में" दिखती है।</li>
+          <li>जिस <code>head</code> की सत्यापित दर नहीं है, वहाँ हिसाब नहीं जाँचा जाता, सिर्फ़ "दर सत्यापित नहीं" लिखा आता है। डेमो दरें (A5, A12, A40) सिर्फ़ <code>ASHA_DEMO_MODE=1</code> पर लगती हैं।</li>
+        </ul>
+        <p>पूरा नियम: <code>docs/CSV_RULE_V2_HI.md</code>। <a class="sample-link" download="status_v2_sample.csv" href="data:text/csv;charset=utf-8,asha_id,month,head,units,claimed_amount,approved_amount,stage,stage_date,remark%0A">खाली नमूना (फ़ॉर्म वाली फ़ाइल)</a></p>
         <p class="hint">Every ASHA ID should also be in the registry file, or the chatbot will not find it.</p>
       </div>
     </details>
@@ -194,7 +209,7 @@ ASHA-104,march,vaccination,300,300,paid,2026-03-28</pre>
     <h2 class="centered-state">ASHA data used by the chatbot</h2>
     {% if merged_rows %}
     <div class="table-wrap"><table><thead><tr><th>ASHA ID</th><th>Registered</th><th>Month</th><th>Head</th><th>Claimed</th><th>Approved</th><th>Stage</th><th>Stage date</th></tr></thead><tbody>
-      {% for row in merged_rows %}<tr><td>{{ row.asha_id }}</td><td>{% if row.registered %}Yes{% else %}No{% endif %}</td><td>{{ row.month }}</td><td>{{ row.head }}</td><td>{{ row.claimed_amount }}{% if row.source == "voucher" %}<br><span class="stage-note">voucher claim, rate {{ row.rate_rupees }} x {{ row.unit_count }}, not verified</span>{% endif %}</td><td>{{ row.approved_amount if row.approved_amount is not none else "-" }}</td><td>{{ row.stage }}{% if stage_text.get(row.stage) %}<br><span class="stage-note">{{ stage_text[row.stage] }}</span>{% endif %}</td><td>{{ row.stage_date or "-" }}</td></tr>{% endfor %}
+      {% for row in merged_rows %}<tr><td>{{ row.asha_id }}</td><td>{% if row.registered %}Yes{% else %}No{% endif %}</td><td>{{ row.month }}</td><td>{{ row.head }}</td><td>{{ row.claimed_amount }}{% if row.source == "voucher" %}<br><span class="stage-note">voucher claim, rate {{ row.rate_rupees }} x {{ row.unit_count }}, not verified</span>{% endif %}</td><td>{{ row.approved_amount if row.approved_amount is not none else "-" }}</td><td>{{ row.stage }}{% if stage_text.get(row.stage) %}<br><span class="stage-note">{{ stage_text[row.stage] }}</span>{% endif %}{% if row.flagged %}<br><span class="stage-note">⚠ जाँच में</span>{% endif %}{% for note in row.flags_hi %}<br><span class="stage-note">{{ note }}</span>{% endfor %}{% if row.remark %}<br><span class="stage-note">{{ row.remark }}</span>{% endif %}</td><td>{{ row.stage_date or "-" }}</td></tr>{% endfor %}
     </tbody></table></div>
     {% else %}<p class="empty centered-state">No entries yet.</p>{% endif %}
   </section>

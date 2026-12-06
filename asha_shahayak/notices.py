@@ -61,7 +61,8 @@ from .government_integration.dashboards.voice_status import MONTH_HI, MONTH_KEYS
 from .government_integration.dashboards.worker_access import worker_for_registered_asha_id
 from .government_integration.demo_marker import BADGE_HI, NOTE_HI, demo_claim_ids, is_demo_asha_id
 from .registry import AshaRegistry
-from .status import STAGE_LABELS, StatusStore, voucher_claim_line
+from .claims_intake.validation import active_rate_card
+from .status import StatusStore, row_is_flagged, stage_words, v2_note_line, voucher_claim_line
 from .validator import validate_reply
 
 logger = logging.getLogger(__name__)
@@ -254,7 +255,7 @@ def csv_notices(settings: Settings, content: bytes, *, principal: Principal | No
     officer's reach are skipped as `outside_your_scope`."""
     with tempfile.TemporaryDirectory() as folder:
         store = StatusStore(str(Path(folder) / "preview.sqlite3"))
-        store.import_csv(content)  # raises ValueError on a bad file, exactly as the upload does
+        store.import_csv(content, rates=active_rate_card(settings))  # raises ValueError on a bad file, exactly as the upload does
         rows = store.all()
     bound = AshaRegistry(settings.database_path, settings.session_salt).bound_ids()
     by_asha: dict[str, list[dict]] = defaultdict(list)
@@ -282,16 +283,22 @@ def csv_notices(settings: Settings, content: bytes, *, principal: Principal | No
             label = f"{row['head']} ({month_names.get(row['month'], row['month'])})"
             facts = [Fact("payment_status", row["stage"], EvidenceState.VERIFIED, "block_csv"),
                      Fact("block_stage", row["stage"], EvidenceState.VERIFIED, "block_csv")]
-            if row["stage"] == "paid":
+            if row["stage"] == "paid" and not row_is_flagged(row):
                 facts.append(Fact("approved_amount", row["approved_amount"], EvidenceState.VERIFIED, "block_csv"))
                 line = (f"आपके {label} के लिए ब्लॉक रिकॉर्ड में भुगतान हो चुका है: ₹{row['approved_amount']}। "
                         "यह ब्लॉक का अपना रिकॉर्ड है, बैंक की पुष्टि नहीं।")
             else:
-                line = f"आपके {label} का भुगतान अब ब्लॉक रिकॉर्ड में {STAGE_LABELS[row['stage']]} चरण पर है।"
+                if row.get("source") == "v2":
+                    line = f"आपके {label} की स्थिति ब्लॉक रिकॉर्ड में: {stage_words(row)}।"
+                else:
+                    line = f"आपके {label} का भुगतान अब ब्लॉक रिकॉर्ड में {stage_words(row)} चरण पर है।"
                 claim = voucher_claim_line(row)
                 if claim:
                     facts.append(Fact("claimed_amount", row["claimed_amount"], EvidenceState.VERIFIED, "block_csv"))
                     line = f"{line} {claim}"
+                note = v2_note_line(row)
+                if note:
+                    line = f"{line} {note}"
             pairs.append((line, FactSet(tuple(facts))))
         lines = [line for line, _ in pairs]
         if is_demo_asha_id(asha_id):
