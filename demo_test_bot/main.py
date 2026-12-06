@@ -5,7 +5,7 @@ import logging
 import re
 import shutil
 import time
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -21,6 +21,7 @@ from asha_shahayak.auth.principal import Principal
 from asha_shahayak.auth.routes import router as auth_router
 from asha_shahayak.config import Settings, get_settings
 from asha_shahayak.db.enums import Role
+from asha_shahayak import assistant
 from asha_shahayak.audio import to_wav_16k
 from asha_shahayak.factset import FactSet
 from asha_shahayak.middleware import RequestContextMiddleware
@@ -31,6 +32,8 @@ from asha_shahayak.storage import IntakeStore
 from asha_shahayak.tts import synthesize_hindi
 from asha_shahayak.whatsapp import (
     ASHA_ID_PATTERN,
+    FORMAT_HINT,
+    confirmation_value,
     reply_context_for_text,
 )
 
@@ -175,7 +178,17 @@ def get_selected_asha_id(session_id: str | None) -> str | None:
         return selected_asha_id
     _purge_sessions()
     entry = _sessions.get(session_id)
-    return entry[0] if entry else None
+    if entry:
+        return entry[0]
+    if settings.demo_open_chat:
+        try:
+            bound = AshaRegistry(settings.database_path, settings.session_salt).resolve_sender(f"demo-{session_id}")
+        except Exception:
+            bound = None
+        if bound:
+            _sessions[session_id] = (bound, time.time())
+            return bound
+    return None
 
 
 def set_selected_asha_id(session_id: str | None, asha_id: str) -> None:
@@ -301,15 +314,62 @@ def safe_reply_context(
         )
 
 
-def extract_asha_id(text: str, known_ids: set[str]) -> tuple[str | None, str]:
+_HI_DIGITS = {
+    "शून्य": 0, "ज़ीरो": 0, "जीरो": 0, "एक": 1, "दो": 2, "तीन": 3, "चार": 4,
+    "पाँच": 5, "पांच": 5, "छह": 6, "छः": 6, "छे": 6, "सात": 7, "आठ": 8, "नौ": 9,
+}
+_SPOKEN_WORDS = "|".join(sorted(_HI_DIGITS, key=len, reverse=True))
+SPOKEN_NUMBER_WORDS = re.compile(
+    rf"((?:asha|आशा)[\s\-_]*)((?:(?:{_SPOKEN_WORDS})(?:\s+सौ)?(?:\s+|(?=[^\w]|$)))+)", re.IGNORECASE
+)
+
+
+def _words_to_number(words: str) -> str | None:
+    tokens = words.split()
+    if not tokens or any(t != "सौ" and t not in _HI_DIGITS for t in tokens):
+        return None
+    if "सौ" in tokens:  # "एक सौ छह" -> 106, "दो सौ" -> 200
+        i = tokens.index("सौ")
+        if i != 1 or len(tokens) > 3:
+            return None
+        rest = tokens[2:]
+        return str(_HI_DIGITS[tokens[0]] * 100 + (_HI_DIGITS[rest[0]] if rest else 0))
+    return "".join(str(_HI_DIGITS[t]) for t in tokens)  # "एक शून्य छह" -> 106
+
+
+def _spoken_words_to_digits(text: str) -> str:
+    def repl(match: re.Match) -> str:
+        number = _words_to_number(match.group(2))
+        return f"{match.group(1)}{number} " if number else match.group(0)
+
+    return SPOKEN_NUMBER_WORDS.sub(repl, text)
+
+
+_SPOKEN_PREFIX = re.compile(
+    r"(?:asha|आशा|आशां|आशी|ऐशा|आषा[\u095d\u0922]\u093c?ी)[\s\-_]*"
+    r"(?:(?:आईडी|आइडी|आई\s*डी|id)[\s\-_]*)?"
+    rf"(?=[0-9०-९]|(?:{_SPOKEN_WORDS})(?:\s|\W|$))",
+    re.IGNORECASE,
+)
+
+
+def _normalize_spoken_asha(text: str) -> str:
+    """Spoken forms of the ID prefix all become "आशा "."""
+    return _SPOKEN_PREFIX.sub("आशा ", text)
+
+
+def extract_asha_id(
+    text: str, known_ids: set[str], allow_new: bool = False
+) -> tuple[str | None, str]:
     """Find an ASHA ID in typed or spoken text; return (id, text without the id)."""
-    strict = ASHA_ID_PATTERN.search(text)
+    strict = ASHA_ID_PATTERN.search(text)  # a typed "ASHA-106" is taken exactly as written
     if strict:
         return strict.group(1).upper(), ASHA_ID_PATTERN.sub("", text).strip()
+    text = _spoken_words_to_digits(_normalize_spoken_asha(text))
     for match in SPOKEN_ID_PATTERN.finditer(text):
         candidate = "ASHA-" + match.group(1).translate(DIGIT_MAP).upper()
-        if candidate in known_ids:  # only trust spoken IDs that really exist
-            return candidate, f"{text[:match.start()]} {text[match.end():]}".strip()
+        if candidate in known_ids or (allow_new and re.fullmatch(r"ASHA-[0-9]{1,6}", candidate)):
+            return candidate, f"{text[:match.start()]} {text[match.end():]}".strip(" ।.,!?")
     return None, text
 
 
@@ -351,7 +411,9 @@ def bot_response(
     original_text = text
     sender = f"demo-{session_id}" if session_id else "local-demo"
     known_ids = AshaRegistry(settings.database_path, settings.session_salt).ids()
-    requested_id, remaining = extract_asha_id(text, known_ids)
+    requested_id, remaining = extract_asha_id(
+        text, known_ids, allow_new=bool(settings.demo_open_chat and not locked_asha_id)
+    )
     if requested_id and requested_id not in known_ids and not locked_asha_id and settings.demo_open_chat:
         # Open demo only: naming a new ASHA ID in the chat adds her, so nobody has to pre-register.
         if _auto_register_demo_asha(requested_id):
@@ -509,14 +571,151 @@ async def transcribe_voice(audio: bytes, content_type: str = "") -> tuple[str, s
 
 
 # --- Voice out (text to speech) ---------------------------------------------------
+SPEECH_LIMIT = 480  # bulbul:v3 refuses more than 500 characters per request
+
+_FORM_LINE = re.compile(
+    r"क्रम\s*(\d+):\s*([0-9.]+|\?)\s*×\s*(?:₹\s*([0-9]+)|दर\s*\?)(?:\s*=\s*₹\s*([0-9]+))?"
+)
+_READ_LINE = re.compile(
+    r"पढ़ा गया\s*→\s*ID:\s*(.*?),\s*नाम:\s*(.*?),\s*माह:\s*(.*?),\s*भरी पंक्तियाँ:\s*(\d+)"
+)
+# Same meaning as the written text, in the words a kind person would say aloud.
+_SOFTER = (
+    (
+        "इस गतिविधि की सत्यापित दर या स्वीकृत मैपिंग उपलब्ध नहीं है। अभी दावा नहीं बनाया गया। "
+        "कृपया अपने ANM/BCPM से जाँच करवाएँ।",
+        "दीदी, इस काम की दर अभी सिस्टम में नहीं दिख रही, इसलिए दावा अभी नहीं बना है। "
+        "चिंता न करें, अपनी भरी हुई पर्ची लेकर ANM या BCPM से मिलकर इसे ठीक करवा लें।",
+    ),
+    (
+        "फ़ॉर्म में कुछ जानकारी साफ़ नहीं पढ़ी गई। ASHA ID, महीना, गतिविधि और संख्या जाँचकर "
+        "साफ़ फ़ोटो दोबारा भेजें। अभी दावा नहीं बनाया गया।",
+        "दीदी, फ़ॉर्म की कुछ बातें साफ़ नहीं दिखीं, इसलिए दावा अभी नहीं बना है। "
+        "ASHA ID, महीना और संख्या जाँचकर एक साफ़ फ़ोटो दोबारा भेज दीजिए।",
+    ),
+    (
+        "इस महीने का दावा पहले से दर्ज है। दोबारा दावा नहीं बनाया गया; कृपया ANM/BCPM से जाँच करवाएँ।",
+        "दीदी, इस महीने का दावा पहले से दर्ज है, इसलिए उसे दोबारा नहीं बनाया, ताकि कोई गड़बड़ी न हो। "
+        "ज़रूरत लगे तो ANM या BCPM से पुष्टि कर लें।",
+    ),
+    ("फ़ोटो से गतिविधि और संख्या पढ़ी गई:", "दीदी, मैंने फ़ोटो से ये पढ़ा।"),
+    ("केवल हाँ या नहीं लिखें", "सही हो तो हाँ बोलें या लिखें, नहीं तो नहीं बोलें"),
+)
+
+
+def _say_form_line(match: re.Match) -> str:
+    number, quantity, rate, total = match.groups()
+    done = f"{quantity} काम" if quantity != "?" else "संख्या साफ़ नहीं"
+    if rate and total:
+        return f"क्रम {number} में {done}, {rate} रुपये के हिसाब से कुल {total} रुपये"
+    if rate:
+        return f"क्रम {number} में {done}, {rate} रुपये प्रति काम"
+    return f"क्रम {number} में {done}, दर नहीं मिली"
+
+
+def _say_read_line(match: re.Match) -> str:
+    asha_id, name, month, rows = match.groups()
+    month = re.sub(
+        r"(\d{1,2})/(\d{4})",
+        lambda m: f"{MONTH_NAMES_HI[int(m.group(1)) - 1]} {m.group(2)}" if 1 <= int(m.group(1)) <= 12 else m.group(0),
+        month,
+    )
+    text = f"मैंने फ़ॉर्म में ये पढ़ा। ID {asha_id}, नाम {name}, माह {month}, भरी हुई पंक्तियाँ {rows}"
+    return text.replace("—/—", "पढ़ा नहीं गया").replace("—", "पढ़ा नहीं गया")
+
+
+def _fit_speech(text: str, limit: int) -> str:
+    """Keep the opening and the closing question when a long answer must be shortened."""
+    if len(text) <= limit:
+        return text
+    parts = [p.strip() for p in re.split(r"(?<=[।?!])\s+", text) if p.strip()]
+    last = parts[-1] if parts else ""
+    if len(parts) > 1 and len(last) < limit // 2:
+        head: list[str] = []
+        budget = limit - len(last) - 1
+        for part in parts[:-1]:
+            if sum(len(x) + 1 for x in head) + len(part) > budget:
+                break
+            head.append(part)
+        if head:
+            return " ".join(head + [last])
+    cut = text[:limit]
+    return cut.rsplit("।", 1)[0] + "।" if "।" in cut else cut.rsplit(" ", 1)[0]
+
+
 def speech_text(reply: str) -> str:
-    """Make a reply easier to read aloud."""
-    text = re.sub(r"₹\s*([0-9][0-9,]*)", r"\1 रुपये", reply)
+    """The written reply, made easy and kind to hear: no symbols, rupees and rows spoken in words."""
+    text = re.sub(r"\s*Receipt:\s*\S+", "", reply)
+    for written, spoken in _SOFTER:
+        text = text.replace(written, spoken)
+    text = _READ_LINE.sub(_say_read_line, text)
+    text = _FORM_LINE.sub(_say_form_line, text)
+    text = re.sub(r"\.\.\.\s*और\s*(\d+)\s*पंक्तियाँ", r"और \1 पंक्तियाँ भी हैं", text)
+    text = text.replace("⚠", "ध्यान दें:")
+    text = re.sub(r"[✅❌✔✓•●▶►✨🔊📄📎🙏]+", " ", text).replace("**", "").replace("`", "")
+    text = re.sub(r"₹\s*([0-9][0-9,]*)", r"\1 रुपये", text)
+    text = re.sub(r":\s*\n", "। ", text)
     text = re.sub(r"\s*\n\s*", "। ", text)
+    text = re.sub(r"([।?!])\s*।", r"\1", text)
     text = re.sub(r"[ \t]+", " ", text).strip()
-    if len(text) > 2400:
-        text = text[:2400].rsplit("।", 1)[0] + "।"
-    return text
+    return _fit_speech(text, SPEECH_LIMIT)
+
+
+# --- Questions the rules cannot place: ask the Sarvam chat model, with the system's record ---
+_NOT_UNDERSTOOD = (
+    "मैं इस संदेश से भुगतान की जानकारी नहीं समझ पाई",
+    "कृपया पूरी ASHA ID भेजें",
+    FORMAT_HINT,
+)
+NO_PENDING_FORM_REPLY = (
+    "अभी पुष्टि के लिए कोई फ़ॉर्म इंतज़ार में नहीं है। पहले 📎 दबाकर फ़ॉर्म या पर्ची की फ़ोटो भेजें, "
+    "फिर मैं उसे पढ़कर आपसे हाँ पूछूँगी।"
+)
+HOW_THE_BOT_WORKS = (
+    "फ़ॉर्म या पर्ची की फ़ोटो भेजने के लिए चैट में 📎 दबाकर फ़ोटो चुनें और ➤ दबाएँ। बॉट फ़ोटो पढ़कर बताता है कि "
+    "उसने क्या पढ़ा; सही हो तो हाँ लिखें या बोलें। फिर MOIC जाँचकर दावा स्वीकृत करते हैं और भुगतान अधिकारी "
+    "भुगतान करते हैं। बीच में स्थिति जाननी हो तो 'स्थिति' या 'भुगतान' लिखें। फ़ोटो में महीना, ASHA ID और भरी "
+    "हुई पंक्तियाँ साफ़ दिखनी चाहिए।"
+)
+
+
+def _today_hi() -> str:
+    now = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+    return f"{now.day} {MONTH_NAMES_HI[now.month - 1]} {now.year}"
+
+
+def _smart_context(asha_id: str | None) -> str:
+    lines = [f"आज की तारीख: {_today_hi()}"]
+    if asha_id:
+        lines.append(f"चुनी गई ASHA ID: {asha_id}")
+        try:
+            record = payment_status_reply(asha_id)[0]
+        except Exception:
+            record = "भुगतान रिकॉर्ड अभी पढ़ा नहीं जा सका।"
+        lines.append("भुगतान रिकॉर्ड:\n" + record)
+    else:
+        lines.append("अभी कोई ASHA ID नहीं चुनी गई है; भुगतान रिकॉर्ड देखने के लिए पहले ID चाहिए।")
+    lines.append("बॉट कैसे काम करता है: " + HOW_THE_BOT_WORKS)
+    return "\n".join(lines)
+
+
+async def enrich_reply(result: dict[str, Any], question: str, session_id: str | None) -> None:
+    """If the rules answered "did not understand", try to understand and answer properly.
+    The first reply is kept whenever the model is off, slow, or names an amount not in the record."""
+    reply = str(result.get("reply") or "")
+    if any(marker in reply for marker in _NOT_UNDERSTOOD):
+        if confirmation_value(question) is not None:
+            result["reply"], result["facts"] = NO_PENDING_FORM_REPLY, []
+        else:
+            answer = await assistant.smart_reply(
+                scrub_numbers(question),
+                api_key=settings.sarvam_api_key,
+                context=_smart_context(result.get("asha_id")),
+                session_id=session_id,
+            )
+            if answer:
+                result["reply"], result["facts"], result["smart"] = answer, [], True
+    assistant.remember(session_id, scrub_numbers(question), str(result.get("reply") or ""))
 
 
 async def attach_audio(result: dict[str, Any]) -> None:
@@ -627,6 +826,7 @@ async def text_message(
         raise HTTPException(
             status_code=500, detail="सर्वर में दिक्कत आई, कृपया दोबारा कोशिश करें।"
         ) from error
+    await enrich_reply(result, message.text, session_id)
     if message.speak:
         await attach_audio(result)
     return result
@@ -644,6 +844,17 @@ def _voice_failure(receipt_id: str, error: VoiceError) -> dict[str, Any]:
 
 
 MAX_PHOTO_BYTES = 8 * 1024 * 1024
+
+
+async def _photo_result(receipt_id: str, replies: list[str]) -> dict[str, Any]:
+    """What the chat shows for a photo, plus the same answer spoken (the last reply is the useful one)."""
+    body: dict[str, Any] = {"ok": True, "kind": "photo", "receipt_id": receipt_id, "replies": replies}
+    spoken: dict[str, Any] = {"reply": replies[-1] if replies else ""}
+    await attach_audio(spoken)
+    for key in ("audio_base64", "audio_mime", "audio_error"):
+        if key in spoken:
+            body[key] = spoken[key]
+    return body
 
 
 class _UploadedMedia:
@@ -689,8 +900,9 @@ async def photo_message(request: Request, principal: Principal = _chat_user) -> 
         registry = AshaRegistry(settings.database_path, settings.session_salt)
         if chosen is None or registry.resolve_sender(f"demo-{session_id}") is None:
             if chosen is None or not registry.bind_open_demo_chat(chosen, f"demo-{session_id}"):
-                return {"ok": True, "kind": "photo", "receipt_id": receipt_id,
-                        "replies": ["पहले अपनी ASHA ID लिखकर भेजें, जैसे ASHA-106। फिर फ़ोटो भेजें।"]}
+                return await _photo_result(
+                    receipt_id, ["पहले अपनी ASHA ID लिखकर भेजें, जैसे ASHA-106। फिर फ़ोटो भेजें।"]
+                )
 
     async def collect(text: str) -> None:
         replies.append(text)
@@ -707,7 +919,7 @@ async def photo_message(request: Request, principal: Principal = _chat_user) -> 
         logger.exception("photo intake crashed")
         replies.append("फ़ोटो पढ़ते समय दिक्कत आई। कृपया दोबारा कोशिश करें।")
     # The first line is only "got it, reading"; the useful answer is the last one.
-    return {"ok": True, "kind": "photo", "receipt_id": receipt_id, "replies": replies or ["फ़ोटो मिल गई।"]}
+    return await _photo_result(receipt_id, replies or ["फ़ोटो मिल गई।"])
 
 
 @router.post("/api/voice", dependencies=_demo_only)
@@ -738,6 +950,7 @@ async def voice_message(request: Request, principal: Principal = _chat_user) -> 
         logger.exception("voice reply crashed")
         return _voice_failure(receipt_id, VoiceError("service", "reply"))
     result.update({"kind": "voice", "language": language})
+    await enrich_reply(result, transcript, session_id)
     await attach_audio(result)
     return result
 

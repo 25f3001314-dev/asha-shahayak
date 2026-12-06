@@ -290,3 +290,41 @@ async def test_same_document_cannot_be_used_for_a_second_claim(tmp_path, monkeyp
     assert ok is False and "पहले ही भेजा जा चुका" in said[-1]
     with session_scope(settings) as db:
         assert db.query(PhotoIntake).count() == 1 and db.query(Claim).count() == 1
+
+
+class _CorrectedFormMedia:
+    async def download_document(self, media_id: str) -> tuple[bytes, str]:
+        return b"%PDF-1.7 a corrected form with different bytes", "application/pdf"
+
+
+async def test_after_the_moic_rejects_a_form_the_asha_can_send_a_corrected_one(tmp_path, monkeypatch):
+    import asha_shahayak.claims_intake.service as service
+    from asha_shahayak.officer_flow import _reopen_photo_claim
+    from asha_shahayak.status import StatusStore
+
+    settings = _settings(tmp_path)
+    _prepare(settings)
+    await _submit_photo(settings, monkeypatch)
+    confirm_latest_photo("हाँ", SENDER, settings, True)
+    store = StatusStore(settings.database_path)
+    first = store.rows_with_id()[0]
+    store.advance(first["id"], expected_stage="moic_pending", new_stage="rejected",
+                  stage_date="2026-12-06", remark="photo unclear")
+    _reopen_photo_claim(settings, first["intake_id"])
+
+    corrected = _extraction().model_copy(update={"rows": [_extraction().rows[0].model_copy(
+        update={"monthly_quantity": 3, "asha_total_rupees": Decimal("300"), "bcpm_total_rupees": Decimal("300")})]})
+    monkeypatch.setattr(service, "get_document_reader", lambda _s: MockDocumentReader(corrected))
+    said: list[str] = []
+
+    async def collect(text):
+        said.append(text)
+
+    assert await process_photo_document(
+        {"from": SENDER, "type": "image", "id": "wamid-photo-3", "image": {"id": "media-1"}},
+        settings, _CorrectedFormMedia(), "ASHA-3", reply=collect,
+    )
+    assert "पहले से दर्ज" not in said[-1]
+    assert "पुष्टि दर्ज हुई" in confirm_latest_photo("हाँ", SENDER, settings, True)
+    stages = [(r["stage"], r["claimed_amount"]) for r in store.rows_with_id()]
+    assert stages == [("rejected", 200), ("moic_pending", 300)]

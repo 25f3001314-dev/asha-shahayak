@@ -367,7 +367,7 @@ class StatusStore:
         `moic_pending`: the amount is computed by the rate rules, never read from the photo."""
         with self._connect() as db:
             have = db.execute(
-                "SELECT 1 FROM officer_status WHERE claim_number = ? LIMIT 1", (claim_number,)
+                "SELECT 1 FROM officer_status WHERE claim_number = ? AND stage != 'rejected' LIMIT 1", (claim_number,)
             ).fetchone()
             if have:
                 return 0

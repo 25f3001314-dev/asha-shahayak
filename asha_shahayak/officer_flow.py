@@ -177,6 +177,29 @@ async def approve(
                  "The payment officer can now record the funding.")
 
 
+def _reopen_photo_claim(settings: Settings, intake_id: str) -> None:
+    """The MOIC rejected every row of a photo form: free that month so the ASHA can send a corrected form.
+    The rejected rows stay on record; only the old work entries are retired."""
+    import hashlib
+    import uuid
+
+    from .db.models import Activity, Claim, PhotoIntake
+
+    try:
+        intake_uuid = uuid.UUID(str(intake_id))
+    except ValueError:
+        return
+    with session_scope(settings) as db:
+        intake = db.get(PhotoIntake, intake_uuid)
+        claim = db.get(Claim, intake.claim_id) if intake is not None and intake.claim_id else None
+        if claim is None or claim.status not in {"claim_created", "anm_verification_pending", "returned_for_correction"}:
+            return
+        for activity in db.scalars(sa.select(Activity).where(Activity.evidence_ref == f"photo-intake:{intake.id}")):
+            activity.verification_status = "rejected"
+            activity.dedup_key = hashlib.sha256(f"{activity.dedup_key}|retired|{intake.id}".encode()).hexdigest()
+        claim.status = "returned_for_correction"
+
+
 async def reject(
     row_id: int, request: Request,
     principal: Annotated[Principal, Depends(require_permission(Permission.STATUS_DECIDE, allow_cookie=True))],
@@ -191,6 +214,10 @@ async def reject(
             stage_date=_today(), remark=reason[:200])
     except ValueError as error:
         return _back("/dashboard/approvals", f"Error: {error}", True)
+    if updated.get("intake_id"):
+        same_form = [r for r in StatusStore(settings.database_path).rows_with_id() if r["intake_id"] == updated["intake_id"]]
+        if same_form and all(r["stage"] == "rejected" for r in same_form):
+            _reopen_photo_claim(settings, updated["intake_id"])
     ActionLog(settings.database_path).add(
         principal, "rejected", updated, f"{updated['head']} {updated['month']}: rejected. Reason: {reason[:200]}")
     await audit(settings, principal, "status.reject", resource_type="officer_status", resource_id=str(row_id))
