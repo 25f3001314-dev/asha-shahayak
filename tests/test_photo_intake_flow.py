@@ -152,3 +152,48 @@ async def test_explicit_yes_builds_monthly_claim_through_existing_claim_service(
     rows = StatusStore(settings.database_path).rows_with_id()
     assert len(rows) == 1 and rows[0]["stage"] == "moic_pending" and rows[0]["month"] == "march"
     assert rows[0]["claimed_amount"] == 200 and rows[0]["intake_id"] and rows[0]["claim_number"]
+
+
+async def test_printed_form_rows_match_by_serial_number_in_demo_mode(tmp_path, monkeypatch):
+    """The paper form has no codes: in demo mode serials 1-9 resolve to demo rates, and blank
+    program / BCPM columns do not block it; serials beyond 9 are still refused."""
+    import asha_shahayak.claims_intake.service as service
+
+    settings = _settings(tmp_path)
+    _prepare(settings)
+    rows = [
+        ActivityRow(sequence=1, activity="ग्राम स्वास्थ्य पोषण दिवस में ...", incentive_per_unit_rupees=Decimal("200"),
+                    monthly_quantity=2, asha_total_rupees=Decimal("400")),
+        ActivityRow(sequence=9, incentive_per_unit_rupees=Decimal("100"), monthly_quantity=3,
+                    asha_total_rupees=Decimal("300")),
+    ]
+    extraction = _extraction().model_copy(update={"rows": rows})
+    monkeypatch.setattr(service, "get_document_reader", lambda _s: MockDocumentReader(extraction))
+
+    async def quiet(*a, **k):
+        return None
+
+    monkeypatch.setattr(service, "_send_reply", quiet)
+    monkeypatch.setattr(service, "_deliver_notices", quiet)
+    assert await process_photo_document(
+        {"from": SENDER, "type": "image", "id": "wamid-form", "image": {"id": "media-1"}},
+        settings, FakeMediaClient(), "R1",
+    )
+    reply = confirm_latest_photo("हाँ", SENDER, settings, True)
+    assert "पुष्टि दर्ज हुई" in reply, reply
+    with session_scope(settings) as db:
+        assert db.query(Claim).one().calculated_amount_paise == 70_000
+
+    bad = _extraction().model_copy(update={"rows": [
+        ActivityRow(sequence=30, incentive_per_unit_rupees=Decimal("100"), monthly_quantity=1,
+                    asha_total_rupees=Decimal("100"))]})
+    from asha_shahayak.claims_intake.rates import resolve_activity_rates
+    from asha_shahayak.claims_intake.validation import validate_extraction
+
+    with session_scope(settings) as db:
+        from asha_shahayak.db.models import Worker
+        w = db.query(Worker).one()
+        rates, demo = resolve_activity_rates(db, w, year=2026, month=3, settings=settings)
+        result = validate_extraction(bad, expected_asha_id="ASHA-101", expected_asha_name="Test Worker",
+                                     activity_rates=rates, demo_labels=demo)
+    assert result.status == "incomplete"

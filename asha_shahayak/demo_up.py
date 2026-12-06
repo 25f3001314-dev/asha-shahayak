@@ -97,6 +97,7 @@ def apply_environment(values: dict[str, str], directory: Path) -> str:
     os.environ["ASHA_COOKIE_SECURE"] = "false"  # plain http (localhost or a forwarded port)
     os.environ["ASHA_DEMO_ENABLED"] = "true"
     os.environ.setdefault("ASHA_DEMO_OPEN_CHAT", "true")  # the chat needs no sign-in in the demo
+    os.environ.setdefault("ASHA_DEMO_MODE", "1")  # serial-number demo rates for the printed form
     os.environ["ASHA_DEMO_LOGIN_USERNAME"] = LOGIN_USERNAME
     # Never write into a real platform database: only an explicit ASHA_DATABASE_PATH is honoured.
     os.environ["ASHA_DATABASE_URL"] = ""
