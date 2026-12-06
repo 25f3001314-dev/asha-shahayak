@@ -82,7 +82,14 @@ def validate_extraction(
     rate_index = {_key(label): value for label, value in activity_rates.items()}
     demo_index = {_key(label) for label in (demo_labels or set())}
     lines: list[ValidatedLine] = []
-    for position, row in enumerate(extraction.rows, 1):
+    # The printed form lists every activity; a row nothing was written on means no work that
+    # month. Only rows with something filled in are checked (and any partly filled row still is).
+    def _untouched(row) -> bool:
+        return all(v in (None, 0) for v in (row.monthly_quantity, row.asha_total_rupees, row.bcpm_total_rupees))
+
+    if extraction.rows and all(_untouched(r) for r in extraction.rows) and "rows" not in missing:
+        missing.append("rows")
+    for position, row in enumerate((r for r in extraction.rows if not _untouched(r)), 1):
         line_flags: list[str] = []
         sequence = row.sequence or position
         label = (row.activity or "").strip()

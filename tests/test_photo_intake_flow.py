@@ -197,3 +197,18 @@ async def test_printed_form_rows_match_by_serial_number_in_demo_mode(tmp_path, m
         result = validate_extraction(bad, expected_asha_id="ASHA-101", expected_asha_name="Test Worker",
                                      activity_rates=rates, demo_labels=demo)
     assert result.status == "incomplete"
+
+
+def test_untouched_printed_rows_are_ignored_but_a_blank_form_is_not_a_claim():
+    from asha_shahayak.claims_intake.validation import validate_extraction
+
+    blank = ActivityRow(sequence=2, incentive_per_unit_rupees=Decimal("150"))
+    filled = ActivityRow(sequence=5, program="Health", activity="A5", incentive_per_unit_rupees=Decimal("100"),
+                         monthly_quantity=2, asha_total_rupees=Decimal("200"), bcpm_total_rupees=Decimal("200"))
+    rates = {"a5": ("immunization", 10_000)}
+    ok = validate_extraction(_extraction().model_copy(update={"rows": [blank, filled, blank]}),
+                             expected_asha_id="ASHA-101", expected_asha_name="Test Worker", activity_rates=rates)
+    assert ok.status == "ok" and len(ok.lines) == 1
+    empty = validate_extraction(_extraction().model_copy(update={"rows": [blank, blank]}),
+                                expected_asha_id="ASHA-101", expected_asha_name="Test Worker", activity_rates=rates)
+    assert empty.status == "incomplete" and "rows" in empty.missing_fields
