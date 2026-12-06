@@ -20,6 +20,7 @@ from .auth.tokens import AuthError, AuthNotConfigured, auth_is_configured, csrf_
 from .complaints import ComplaintStore
 from .config import Settings, get_settings
 from .db.engine import session_scope
+from .demo_login import demo_login_prefill
 from .db.enums import Role, SessionKind
 from .ledger import Ledger
 from .notices import NoticeStore, csv_notices, delay_alerts, queue_notices
@@ -59,15 +60,9 @@ def render(
 def system_warnings(settings: Settings, principal: Principal | None = None) -> list[str]:
     warnings = []
     if not settings.session_salt:
-        warnings.append(
-            "ASHA_SESSION_SALT is not set on the server, so the ASHA registry CSV "
-            "cannot be uploaded and complaint confirmation is disabled."
-        )
+        warnings.append("ASHA_SESSION_SALT is not set, so registry upload is off. Start with scripts/run_demo.sh.")
     if principal is not None and principal.auth_method == "legacy_officer_token":
-        warnings.append(
-            "This request used the shared officer token, which identifies no person. "
-            "Create user accounts and turn the shared token off."
-        )
+        warnings.append("This request used the shared officer token. Switch to user accounts.")
     return warnings
 
 
@@ -78,22 +73,29 @@ def page_data(settings: Settings, principal: Principal) -> dict:
     registry_ids = AshaRegistry(
         settings.database_path, settings.session_salt
     ).ids()
-    status_by_asha = {row["asha_id"]: row for row in statuses if row["asha_id"]}
+    rows_by_asha: dict[str, list[dict]] = {}
+    for row in statuses:
+        if row["asha_id"]:
+            rows_by_asha.setdefault(row["asha_id"], []).append(row)
     merged_rows = []
-    for asha_id in sorted(registry_ids | set(status_by_asha)):
-        row = status_by_asha.get(asha_id, {})
-        merged_rows.append(
-            {
-                "asha_id": asha_id,
-                "registered": asha_id in registry_ids,
-                "month": row.get("month", ""),
-                "head": row.get("head", ""),
-                "claimed_amount": row.get("claimed_amount", ""),
-                "approved_amount": row.get("approved_amount", ""),
-                "stage": row.get("stage", ""),
-                "stage_date": row.get("stage_date", ""),
-            }
-        )
+    for asha_id in sorted(registry_ids | set(rows_by_asha)):
+        # Every status row of the ASHA is listed (a voucher has many lines per month).
+        for row in rows_by_asha.get(asha_id) or [{}]:
+            merged_rows.append(
+                {
+                    "asha_id": asha_id,
+                    "registered": asha_id in registry_ids,
+                    "month": row.get("month", ""),
+                    "head": row.get("head", ""),
+                    "claimed_amount": row.get("claimed_amount", ""),
+                    "approved_amount": row.get("approved_amount", ""),
+                    "source": row.get("source", ""),
+                    "rate_rupees": row.get("rate_rupees", ""),
+                    "unit_count": row.get("unit_count", ""),
+                    "stage": row.get("stage", ""),
+                    "stage_date": row.get("stage_date", ""),
+                }
+            )
     uses_cookie = principal.auth_method == "cookie" and principal.session_id is not None
     return {
         # Only cookie sessions need (and get) a CSRF token; header credentials aren't
@@ -173,6 +175,8 @@ def _login_context(settings: Settings, message: str | None = None) -> dict:
     return {
         "message": message,
         "auth_ready": auth_is_configured(settings),
+        # Only ever set for an opted-in ZZ demo account (see demo_login.py).
+        "prefill": demo_login_prefill(settings),
     }
 
 
@@ -200,7 +204,7 @@ async def login_submit(
     except AuthNotConfigured:
         return render(
             request,
-            _login_context(settings, "Error: sign-in is not configured on this server."),
+            _login_context(settings, "Error: sign-in is not configured. Run bash scripts/run_demo.sh."),
             "login.html",
             status_code=503,
         )

@@ -37,7 +37,7 @@
 <div class="shell">
   <header>
     <h1>Payment tracking</h1>
-    <p class="muted">Signed in as {{ signed_in_as }}. This page only shows recorded data. It cannot approve, reject or pay anything.</p>
+    <p class="muted">{{ signed_in_as }}. Recorded data only. It cannot approve, reject or pay anything.</p>
     {% if can_sign_out %}<form method="post" action="/dashboard/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Sign out</button></form>{% endif %}
   </header>
   {% if message %}<p class="message{% if message_is_error %} error{% endif %}">{{ message }}</p>{% endif %}
@@ -55,7 +55,7 @@
 
 {% if kind == "worker" and worker %}
   {% if worker.has_demo_data %}<p class="demo-note"><span class="tag synthetic">{{ worker.demo_badge.label }}</span> {{ worker.demo_badge.note }}. यह असली सरकारी रिकॉर्ड नहीं है और इसे भुगतान की पुष्टि नहीं माना जाता।</p>
-  {% elif worker.has_synthetic_data %}<p class="banner">Some records below are synthetic demonstration data, not real government records. They are labelled and never counted as payment.</p>{% endif %}
+  {% elif worker.has_synthetic_data %}<p class="banner">Some records are synthetic demo data, not government records. Never counted as payment.</p>{% endif %}
   <section class="card">
     <h2>{{ worker.profile.name }} ({{ worker.profile.asha_id }})</h2>
     <dl>

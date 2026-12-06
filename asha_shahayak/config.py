@@ -93,6 +93,11 @@ class Settings(BaseSettings):
     # The chat demo (/chat, /api/text, /api/voice, /api/health) is off unless enabled,
     # and even then every call needs a signed-in user with the chat permission.
     demo_enabled: bool = False
+    # Opt-in sign-in prefill for a demo. Used only when demo_enabled is true AND the named user
+    # exists as an active account in the demo state ZZ (see demo_login.py). Never set these on
+    # a real deployment.
+    demo_login_username: str = ""
+    demo_login_password: SecretStr = SecretStr("")
     bootstrap_admin_username: str = ""
     bootstrap_admin_password: SecretStr = SecretStr("")
 
