@@ -241,6 +241,7 @@ async def process_photo_document(
                     Claim.worker_id == current_worker.id,
                     Claim.period_year == extraction.period_year,
                     Claim.period_month == extraction.period_month,
+                    Claim.status != "returned_for_correction",
                 )
             )
         if existing_claim is not None:
@@ -352,6 +353,7 @@ def confirm_latest_photo(
                     Claim.worker_id == current_worker.id,
                     Claim.period_year == extraction.period_year,
                     Claim.period_month == extraction.period_month,
+                    Claim.status != "returned_for_correction",
                 )
             )
             if existing_claim:
@@ -401,7 +403,7 @@ def confirm_latest_photo(
                 for item, head in db.execute(
                     sa.select(ClaimItem, IncentiveHead)
                     .join(IncentiveHead, ClaimItem.incentive_head_id == IncentiveHead.id)
-                    .where(ClaimItem.claim_id == result.claim.id)
+                    .where(ClaimItem.claim_id == result.claim.id, ClaimItem.status == "active")
                 )
             ]
             status_ref = (

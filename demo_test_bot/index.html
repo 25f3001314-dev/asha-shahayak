@@ -58,6 +58,34 @@
       .text-composer textarea{font-size:16px;min-height:52px;resize:none}
       button{height:54px;width:54px}
     }
+    /* WhatsApp-style composer */
+    .composer{background:#f0f2f5;padding:2px 0 0}
+    .composer .bar{display:flex;align-items:flex-end;gap:6px;margin-top:8px}
+    .composer .icon-btn{width:42px;height:42px;flex:0 0 42px;margin:0;background:transparent;color:#54656f;font-size:1rem}
+    .composer .icon-btn:hover{background:#e1e6e9}
+    .composer .icon-btn svg{width:24px;height:24px}
+    .composer .icon-btn:disabled{opacity:.4}
+    .composer #photoBtn,.composer #speakToggle{background:transparent;color:#54656f}
+    .composer #photoBtn:hover,.composer #speakToggle:hover{background:#e1e6e9}
+    .composer #speakToggle.on{background:#d9efe9;color:#128c7e}
+    .composer .bar textarea{flex:1;margin:0;border:0;border-radius:22px;padding:11px 16px;resize:none;min-height:44px;max-height:120px;background:#fff;line-height:1.35;box-shadow:0 1px 1px #0002;outline:none;font-size:1rem}
+    .composer #send{width:48px;height:48px;flex:0 0 48px;margin:0;background:#00a884;color:#fff;box-shadow:0 1px 3px #0003;font-size:1rem}
+    .composer #send svg{width:24px;height:24px}
+    .composer .menu{bottom:52px}
+    .recbar{flex:1;display:flex;align-items:center;gap:10px;background:#fff;border-radius:22px;min-height:44px;padding:0 4px 0 16px;box-shadow:0 1px 1px #0002}
+    .recbar[hidden]{display:none}
+    .recbar .dot{width:11px;height:11px;border-radius:50%;background:#e53935;animation:pulse 1s infinite}
+    .recbar .lbl{color:#667781;flex:1;font-size:.9rem}
+    .recbar .icon-btn{color:#e53935}
+    .stage{align-items:center;background:#fff;border-radius:12px;box-shadow:0 1px 2px #0002;display:flex;gap:10px;margin-top:8px;padding:8px 8px 8px 10px}
+    .stage[hidden]{display:none}
+    .stage-thumb{align-items:center;background:#e7f4f1;border-radius:8px;display:flex;flex:0 0 48px;font-size:1.5rem;height:48px;justify-content:center;overflow:hidden;width:48px}
+    .stage-thumb img{height:100%;object-fit:cover;width:100%}
+    .stage-info{display:flex;flex:1;flex-direction:column;min-width:0}
+    .stage-info b{font-size:.92rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .stage-info small{color:#667781}
+    .msg .undo{background:#fff;border:1px solid #f1b7b5;border-radius:14px;color:#c5221f;display:block;font-size:.85rem;height:auto;margin:6px 0 0;padding:4px 12px;width:auto}
+    .msg.cancelled{font-style:italic;opacity:.65}
   </style>
 </head>
 <body>
@@ -76,26 +104,31 @@
     <button id="loginBtn" type="submit">Sign in</button>
   </form>
   <div class="composer">
-  <div class="text-composer">
-  <textarea id="text" rows="3" placeholder="अपना message लिखें..."></textarea>
-  <button id="send" type="button" aria-label="Send text" title="Send text">➤</button>
-  </div>
-  <div>
-    <button id="record" class="voice" type="button" aria-label="Start voice note" title="बोलना शुरू करें">🎙</button>
-    <button id="stop" class="stop" type="button" aria-label="Stop and send voice note" title="रोकें और भेजें" disabled>■</button>
-    <span class="attach"><button id="photoBtn" type="button" aria-label="Attach" aria-haspopup="true" title="फ़ोटो / PDF / audio भेजें"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.1l-9.2 9.2a5.5 5.5 0 01-7.8-7.8l9.2-9.2a3.7 3.7 0 015.2 5.2l-9.2 9.2a1.8 1.8 0 01-2.6-2.6l8.5-8.4"/></svg></button>
-    <div id="attachMenu" class="menu" hidden>
-      <button type="button" id="mCam"><i style="color:#d3396d"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 8a2 2 0 012-2h2l1.5-2h7L17 6h2a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><circle cx="12" cy="13" r="3.5"/></svg></i>कैमरा</button>
-      <button type="button" id="mImg"><i style="color:#7f66ff"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-8 9"/></svg></i>गैलरी (फ़ोटो)</button>
-      <button type="button" id="mDoc"><i style="color:#5157ae"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg></i>दस्तावेज़ (PDF)</button>
-      <button type="button" id="uploadBtn"><i style="color:#e8590c"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg></i>Audio file</button>
-    </div></span>
-    <button id="speakToggle" type="button" aria-label="Speak text replies" title="Text के जवाब भी बोलकर सुनाएँ">🔈</button>
+    <div id="stage" class="stage" hidden>
+      <div id="stageThumb" class="stage-thumb"></div>
+      <div class="stage-info"><b id="stageName"></b><small>भेजने के लिए ➤ दबाएँ</small></div>
+      <button id="stageClose" class="icon-btn" type="button" aria-label="हटाएँ" title="हटाएँ"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="bar">
+      <span class="attach"><button id="photoBtn" class="icon-btn" type="button" aria-label="Attach" aria-haspopup="true" title="फ़ोटो / PDF / audio चुनें"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.1l-9.2 9.2a5.5 5.5 0 01-7.8-7.8l9.2-9.2a3.7 3.7 0 015.2 5.2l-9.2 9.2a1.8 1.8 0 01-2.6-2.6l8.5-8.4"/></svg></button>
+      <div id="attachMenu" class="menu" hidden>
+        <button type="button" id="mCam"><i style="color:#d3396d"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 8a2 2 0 012-2h2l1.5-2h7L17 6h2a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><circle cx="12" cy="13" r="3.5"/></svg></i>कैमरा</button>
+        <button type="button" id="mImg"><i style="color:#7f66ff"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-8 9"/></svg></i>गैलरी (फ़ोटो)</button>
+        <button type="button" id="mDoc"><i style="color:#5157ae"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg></i>दस्तावेज़ (PDF)</button>
+        <button type="button" id="uploadBtn"><i style="color:#e8590c"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg></i>Audio file</button>
+      </div></span>
+      <textarea id="text" rows="1" placeholder="संदेश लिखें"></textarea>
+      <div id="recBar" class="recbar" hidden>
+        <span class="dot"></span><b id="recTime">0:00</b><span class="lbl">रिकॉर्ड हो रहा है…</span>
+        <button id="recCancel" class="icon-btn" type="button" aria-label="रिकॉर्डिंग रद्द करें" title="रद्द करें"></button>
+      </div>
+      <button id="speakToggle" class="icon-btn" type="button" aria-label="जवाब बोलकर सुनाएँ" title="Text के जवाब भी बोलकर सुनाएँ"></button>
+      <button id="send" type="button" aria-label="बोलें" title="बोलें"></button>
+    </div>
     <input id="cameraFile" type="file" accept="image/*" capture="environment" hidden>
     <input id="photoFile" type="file" accept="image/*" hidden>
     <input id="pdfFile" type="file" accept="application/pdf,.pdf" hidden>
     <input id="audioFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm" hidden>
-  </div>
   </div>
   </div>
 </main>
@@ -119,6 +152,11 @@ const MAX_RECORD_SECONDS = 25;   // Sarvam's REST speech-to-text accepts clips u
 const MIN_RECORD_SECONDS = 1;
 const SILENT_WAV = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA=";
 
+const ICON_MIC = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 14a3 3 0 003-3V5a3 3 0 00-6 0v6a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 006 6.92V21h2v-3.08A7 7 0 0019 11z"/></svg>';
+const ICON_SEND = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 20.5v-6.8l11-1.7-11-1.7V3.5L22 12z"/></svg>';
+const ICON_TRASH = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 19a2 2 0 002 2h8a2 2 0 002-2V8H6zM15.5 4l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
+const ICON_SPK_ON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0014 8v8a4.5 4.5 0 002.5-4zM14 3.2v2.1c2.9.9 5 3.5 5 6.7s-2.1 5.8-5 6.7v2.1c4-.9 7-4.5 7-8.8s-3-7.9-7-8.8z"/></svg>';
+const ICON_SPK_OFF = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9z"/></svg>';
 let recorder = null;
 let chunks = [];
 let recordTimer = null;
@@ -134,15 +172,15 @@ function makeSessionId() {
 }
 let sessionId;
 try {
-  sessionId = sessionStorage.getItem("asha_sid") || makeSessionId();
-  sessionStorage.setItem("asha_sid", sessionId);
+  sessionId = localStorage.getItem("asha_sid") || makeSessionId();
+  localStorage.setItem("asha_sid", sessionId);
 } catch (e) { sessionId = makeSessionId(); }
 
 let speakText = false;
-try { speakText = sessionStorage.getItem("asha_speak") === "1"; } catch (e) {}
+try { speakText = sessionStorage.getItem("asha_speak") !== "0"; } catch (e) {}
 function paintSpeakToggle() {
   speakToggle.classList.toggle("on", speakText);
-  speakToggle.textContent = speakText ? "🔊" : "🔈";
+  speakToggle.innerHTML = speakText ? ICON_SPK_ON : ICON_SPK_OFF;
 }
 paintSpeakToggle();
 speakToggle.onclick = () => {
@@ -293,12 +331,65 @@ function showReply(data) {
   }
 }
 
+let pending = null;            // a chosen photo / PDF / audio file waiting for the send button
+let pendingUrl = "";
+let discardRecording = false;
+const recBar = document.querySelector("#recBar");
+const recTime = document.querySelector("#recTime");
+const recCancel = document.querySelector("#recCancel");
+const stage = document.querySelector("#stage");
+const stageThumb = document.querySelector("#stageThumb");
+const stageName = document.querySelector("#stageName");
+const stageClose = document.querySelector("#stageClose");
+recCancel.innerHTML = ICON_TRASH;
+
+function autosize() {
+  text.style.height = "auto";
+  text.style.height = Math.min(text.scrollHeight, 120) + "px";
+}
+
+function refreshPrimary() {
+  const recording = !!recorder;
+  const hasContent = recording || !!pending || text.value.trim().length > 0;
+  sendBtn.innerHTML = hasContent ? ICON_SEND : ICON_MIC;
+  const label = hasContent ? "भेजें" : "बोलें";
+  sendBtn.setAttribute("aria-label", label);
+  sendBtn.title = label;
+  sendBtn.disabled = busy;
+  text.hidden = recording;
+  recBar.hidden = !recording;
+  photoBtn.disabled = busy || recording;
+}
+
 function setBusy(value) {
   busy = value;
-  sendBtn.disabled = value;
   uploadBtn.disabled = value;
-  photoBtn.disabled = value;
-  recordBtn.disabled = value || !!recorder;
+  refreshPrimary();
+}
+
+// Voice notes and files wait 3 seconds after "send" so a wrong one can still be cancelled.
+function undoWindow(bubble) {
+  return new Promise((resolve) => {
+    let left = 3;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "undo";
+    const paint = () => { btn.textContent = `✕ रद्द करें (${left})`; };
+    paint();
+    bubble.appendChild(btn);
+    const tick = setInterval(() => {
+      left -= 1;
+      if (left <= 0) { clearInterval(tick); btn.remove(); resolve(true); } else { paint(); }
+    }, 1000);
+    btn.onclick = () => { clearInterval(tick); resolve(false); };
+  });
+}
+
+function sendCancelled(bubble) {
+  bubble.textContent = "↩ भेजना रद्द किया";
+  bubble.classList.add("cancelled");
+  setStatus("तैयार");
+  setBusy(false);
 }
 
 async function sendText() {
@@ -307,6 +398,7 @@ async function sendText() {
   unlockAudio();
   addMessage("user", value);
   text.value = "";
+  autosize();
   setBusy(true);
   setStatus("जवाब तैयार हो रहा है...");
   try {
@@ -325,17 +417,12 @@ async function sendText() {
   }
 }
 
-sendBtn.onclick = sendText;
-text.onkeydown = (event) => {
-  if (event.key === "Enter" && !event.shiftKey) {
-    event.preventDefault();
-    sendText();
-  }
-};
-
 async function sendVoiceBlob(audio) {
-  const bubble = addMessage("user", "🎙 आवाज़ भेजी गई...");
+  const bubble = addMessage("user", "🎙 आवाज़ भेजी जा रही है…");
   setBusy(true);
+  setStatus("भेजने से पहले 3 सेकंड में रद्द कर सकते हैं");
+  if (!(await undoWindow(bubble))) { sendCancelled(bubble); return; }
+  bubble.textContent = "🎙 आवाज़ भेजी गई...";
   setStatus("आवाज़ सुनी जा रही है...");
   try {
     const data = await api("/api/voice", {
@@ -360,21 +447,98 @@ async function sendVoiceBlob(audio) {
   }
 }
 
+async function sendForm(file) {
+  if (!file) return;
+  const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+  const bubble = addMessage("user", isPdf ? "📄 " + file.name : "");
+  if (!isPdf) {
+    const img = document.createElement("img");
+    img.src = URL.createObjectURL(file);
+    bubble.prepend(img);
+  }
+  setBusy(true);
+  setStatus("भेजने से पहले 3 सेकंड में रद्द कर सकते हैं");
+  if (!(await undoWindow(bubble))) { sendCancelled(bubble); return; }
+  setStatus("फ़ॉर्म पढ़ा जा रहा है...");
+  try {
+    const data = await api("/api/photo", {method: "POST", headers: {"content-type": isPdf ? "application/pdf" : file.type || "image/jpeg"}, body: file}, 110000);
+    // Skip the "reading..." acknowledgement; show what the form check concluded.
+    const answers = data.replies.length > 1 ? data.replies.slice(1) : data.replies;
+    const photoAudio = data.audio_base64 ? {base64: data.audio_base64, mime: data.audio_mime} : null;
+    answers.forEach((r, i) => {
+      const last = i === answers.length - 1;
+      addMessage("bot", r + `\nReceipt: ${data.receipt_id}`, last ? photoAudio : null);
+    });
+    if (photoAudio) playAudio(photoAudio.base64, photoAudio.mime).catch(() => setStatus("जवाब सुनने के लिए 🔊 बटन दबाएँ"));
+    setStatus("तैयार");
+  } catch (error) {
+    addMessage("bot error", error.message);
+    setStatus("तैयार");
+  } finally {
+    setBusy(false);
+  }
+}
+
+// --- A chosen file waits in the box above the input until the send button is pressed ---
+function stageFile(kind, file) {
+  clearPending();
+  pending = {kind, file};
+  stageName.textContent = file.name || "फ़ाइल";
+  stageThumb.textContent = "";
+  if (kind === "form" && /^image\//.test(file.type)) {
+    pendingUrl = URL.createObjectURL(file);
+    const img = document.createElement("img");
+    img.src = pendingUrl;
+    stageThumb.appendChild(img);
+  } else {
+    stageThumb.textContent = kind === "voice" ? "🎵" : "📄";
+  }
+  stage.hidden = false;
+  refreshPrimary();
+}
+function clearPending() {
+  pending = null;
+  if (pendingUrl) { URL.revokeObjectURL(pendingUrl); pendingUrl = ""; }
+  stage.hidden = true;
+  refreshPrimary();
+}
+stageClose.onclick = clearPending;
+
+async function primaryAction() {
+  if (busy) return;
+  if (recorder) { stopRecording(false); return; }              // send the recording
+  if (pending) {
+    const item = pending;
+    clearPending();
+    unlockAudio();
+    await (item.kind === "voice" ? sendVoiceBlob(item.file) : sendForm(item.file));
+    return;
+  }
+  if (text.value.trim()) { await sendText(); return; }
+  startRecording();                                             // empty box: the button is the mic
+}
+sendBtn.onclick = primaryAction;
+text.oninput = () => { autosize(); refreshPrimary(); };
+text.onkeydown = (event) => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    if (text.value.trim()) primaryAction();
+  }
+};
+
+// --- Recording -------------------------------------------------------------------
 function pickRecorderType() {
-  if (!window.MediaRecorder || !MediaRecorder.isTypeSupported) return "";
   const options = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
   return options.find((type) => MediaRecorder.isTypeSupported(type)) || "";
 }
 
-function finishRecordingUi() {
-  clearInterval(recordTimer);
-  recordTimer = null;
-  recordBtn.classList.remove("recording");
-  recordBtn.disabled = busy;
-  stopBtn.disabled = true;
+function stopRecording(discard) {
+  discardRecording = !!discard;
+  if (recorder && recorder.state === "recording") recorder.stop();
 }
+recCancel.onclick = () => stopRecording(true);
 
-recordBtn.onclick = async () => {
+async function startRecording() {
   if (busy || recorder) return;
   unlockAudio();
   if (!navigator.mediaDevices || !window.MediaRecorder) {
@@ -386,13 +550,18 @@ recordBtn.onclick = async () => {
     const mimeType = pickRecorderType();
     recorder = mimeType ? new MediaRecorder(stream, {mimeType}) : new MediaRecorder(stream);
     chunks = [];
+    discardRecording = false;
     recorder.ondataavailable = (event) => { if (event.data && event.data.size) chunks.push(event.data); };
     recorder.onstop = async () => {
       stream.getTracks().forEach((track) => track.stop());
       const seconds = (Date.now() - recordStarted) / 1000;
       const type = (recorder && recorder.mimeType) || mimeType || "audio/webm";
+      const discard = discardRecording;
       recorder = null;
-      finishRecordingUi();
+      clearInterval(recordTimer);
+      recordTimer = null;
+      refreshPrimary();
+      if (discard) { setStatus("तैयार"); return; }
       if (seconds < MIN_RECORD_SECONDS || !chunks.length) {
         setStatus("तैयार");
         addMessage("bot error", "आवाज़ बहुत छोटी थी, बटन दबाकर कम से कम 2 सेकंड बोलें।");
@@ -402,68 +571,33 @@ recordBtn.onclick = async () => {
     };
     recorder.start();
     recordStarted = Date.now();
-    recordBtn.disabled = true;
-    recordBtn.classList.add("recording");
-    stopBtn.disabled = false;
+    recTime.textContent = "0:00";
     recordTimer = setInterval(() => {
       const seconds = Math.floor((Date.now() - recordStarted) / 1000);
-      setStatus(`रिकॉर्ड हो रहा है... ${seconds}s (■ दबाकर भेजें)`);
-      if (seconds >= MAX_RECORD_SECONDS && recorder && recorder.state === "recording") recorder.stop();
+      recTime.textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+      if (seconds >= MAX_RECORD_SECONDS && recorder && recorder.state === "recording") stopRecording(false);
     }, 500);
-    setStatus("रिकॉर्ड हो रहा है...");
+    setStatus("रिकॉर्ड हो रहा है... (➤ दबाकर भेजें, 🗑 से रद्द करें)");
+    refreshPrimary();
   } catch (error) {
     recorder = null;
-    finishRecordingUi();
+    refreshPrimary();
     addMessage("bot error", `Microphone चालू नहीं हो पाया: ${error.message}. Browser में mic permission दें।`);
   }
-};
+}
 
-stopBtn.onclick = () => {
-  if (recorder && recorder.state === "recording") recorder.stop();
-};
-
+// --- Attach menu -----------------------------------------------------------------
 photoBtn.onclick = (e) => { e.stopPropagation(); attachMenu.hidden = !attachMenu.hidden; };
 document.addEventListener("click", () => { attachMenu.hidden = true; });
 document.querySelector("#mCam").onclick = () => cameraFile.click();
 document.querySelector("#mImg").onclick = () => photoFile.click();
 document.querySelector("#mDoc").onclick = () => pdfFile.click();
-
-async function sendForm(file) {
-  if (!file || busy) return;
-  const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
-  const bubble = addMessage("user", isPdf ? "📄 " + file.name : "");
-  if (!isPdf) {
-    const img = document.createElement("img");
-    img.src = URL.createObjectURL(file);
-    bubble.prepend(img);
-  }
-  setBusy(true);
-  setStatus("फ़ॉर्म पढ़ा जा रहा है...");
-  try {
-    const data = await api("/api/photo", {method: "POST", headers: {"content-type": isPdf ? "application/pdf" : file.type || "image/jpeg"}, body: file}, 110000);
-    // Skip the "reading..." acknowledgement; show what the form check concluded.
-    const answers = data.replies.length > 1 ? data.replies.slice(1) : data.replies;
-    answers.forEach((r) => addMessage("bot", r + `\nReceipt: ${data.receipt_id}`));
-    setStatus("तैयार");
-  } catch (error) {
-    addMessage("bot error", error.message);
-    setStatus("तैयार");
-  } finally {
-    setBusy(false);
-  }
-}
 for (const input of [cameraFile, photoFile, pdfFile]) {
-  input.onchange = async () => { const f = input.files[0]; input.value = ""; attachMenu.hidden = true; await sendForm(f); };
+  input.onchange = () => { const f = input.files[0]; input.value = ""; attachMenu.hidden = true; if (f) stageFile("form", f); };
 }
-
 uploadBtn.onclick = () => { unlockAudio(); audioFile.click(); };
-
-audioFile.onchange = async () => {
-  const file = audioFile.files[0];
-  if (!file) return;
-  await sendVoiceBlob(file);
-  audioFile.value = "";
-};
+audioFile.onchange = () => { const f = audioFile.files[0]; audioFile.value = ""; attachMenu.hidden = true; if (f) stageFile("voice", f); };
+refreshPrimary();
 
 async function checkHealth(attempt = 0) {
   try {

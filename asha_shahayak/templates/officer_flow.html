@@ -68,7 +68,7 @@
   <span class="muted">Claimed ₹{{ r.claimed_amount if r.claimed_amount is not none else "-" }} · Approved ₹{{ r.approved_amount if r.approved_amount is not none else "-" }}</span>
   {% if r.intake_id %}<br><span class="muted">From the ASHA's photo form ({{ r.claim_number }}) · <a href="/dashboard/photo-claims/{{ r.intake_id }}/document" target="_blank" rel="noopener">View the photo</a></span>{% endif %}{% endmacro %}
 <div class="topbar"><div class="topbar-inner">
-  <div><strong>ASHA Sahayak</strong><br><span class="muted">{% if mode == "moic" %}Medical Officer In-Charge (MOIC) Portal{% else %}Payment Officer (BAM) Portal{% endif %}</span></div>
+  <div><strong>ASHA Sahayak</strong><br><span class="muted">{% if mode == "moic" %}चिकित्सा अधिकारी प्रभारी (MOIC) पोर्टल{% else %}भुगतान अधिकारी (BAM) पोर्टल{% endif %}</span></div>
   <div class="who">
     {% if can_sign_out %}<form method="post" action="/dashboard/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="signout" type="submit">Sign out</button></form>{% endif %}</div>
   {% if mode == "moic" %}<details class="menu"><summary aria-label="Menu">&#9776;</summary><nav>

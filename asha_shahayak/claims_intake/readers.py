@@ -114,6 +114,19 @@ class SarvamDocumentReader:
         self.settings = settings
 
     async def read(self, content: bytes, mime_type: str) -> DocumentExtraction:
+        """Read the form; if the month, year, name or rows came back empty, read the same photo once
+        more and keep whatever the second read found (each read of a photo can differ a little)."""
+        extraction = await self._read_once(content, mime_type)
+        if _needs_second_read(extraction):
+            try:
+                second = await self._read_once(content, mime_type)
+            except DocumentReaderError:
+                second = None
+            if second is not None:
+                extraction = _merge_reads(extraction, second)
+        return extraction
+
+    async def _read_once(self, content: bytes, mime_type: str) -> DocumentExtraction:
         if not content or mime_type not in SUPPORTED_MIME_TYPES:
             raise DocumentReaderError("unsupported or empty document")
         try:
@@ -158,6 +171,31 @@ class SarvamDocumentReader:
             "result": result.result,
             "annotations": getattr(result, "annotations", None),
         }
+
+
+def _filled_rows(extraction: DocumentExtraction) -> int:
+    return sum(
+        1
+        for row in extraction.rows
+        if any(v not in (None, 0) for v in (row.monthly_quantity, row.asha_total_rupees, row.bcpm_total_rupees))
+    )
+
+
+def _needs_second_read(extraction: DocumentExtraction) -> bool:
+    month_ok = extraction.period_month is not None and 1 <= extraction.period_month <= 12
+    year_ok = extraction.period_year is not None and 2000 <= extraction.period_year <= 2100
+    return not (month_ok and year_ok and extraction.asha_name and _filled_rows(extraction) > 0)
+
+
+def _merge_reads(first: DocumentExtraction, second: DocumentExtraction) -> DocumentExtraction:
+    """Header fields the first read missed come from the second; the read with more filled rows wins."""
+    for name in ("asha_id", "asha_name", "period_month", "period_year"):
+        if getattr(first, name) in (None, "") and getattr(second, name) not in (None, ""):
+            setattr(first, name, getattr(second, name))
+    if _filled_rows(second) > _filled_rows(first):
+        first.rows = second.rows
+        first.field_confidences = second.field_confidences
+    return first
 
 
 def _normalize_result(raw: dict[str, Any]) -> DocumentExtraction:

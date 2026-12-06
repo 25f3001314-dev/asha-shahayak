@@ -38,6 +38,9 @@ Sign-in is required: the dashboard and the chat both show real payment records, 
 
 The API documentation is at `/docs`.
 
+See the [architecture diagram](docs/ARCHITECTURE.md) for the application components,
+storage boundaries, and external integrations.
+
 ## How it works
 
 ```
