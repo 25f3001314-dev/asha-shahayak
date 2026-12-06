@@ -26,5 +26,5 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/dashboard/login').status < 500 else 1)" || exit 1
 
-# One process: the in-process rate limiter and retention loop assume it (see INTEGRATION_SECURITY.md).
+# One process: the in-process rate limiter and retention loop assume it (see docs/integration/INTEGRATION_SECURITY.md).
 CMD ["uvicorn", "asha_shahayak.api:app", "--host", "0.0.0.0", "--port", "8000"]

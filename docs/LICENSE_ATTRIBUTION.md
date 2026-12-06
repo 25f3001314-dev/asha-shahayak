@@ -22,6 +22,6 @@ project was copied into this repository.**
   *libraries* it does use (FastAPI, SQLAlchemy, Alembic, cryptography, httpx, PyJWT and others) are listed with
   hashes in `requirements.lock` under their own licences.
 * No proprietary or restricted code was used. Government documents that could not be read are marked
-  "not verified" in `GOVERNMENT_INTEGRATION_RESEARCH.md` and nothing relies on them.
+  "not verified" in `docs/integration/GOVERNMENT_INTEGRATION_RESEARCH.md` and nothing relies on them.
 
 The clones were kept outside the repository and are not committed.

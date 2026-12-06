@@ -230,3 +230,6 @@ demo.sqlite3
 # Demo launcher output (database and generated demo secrets)
 demo_run/
 demo_run/
+
+# Local-only clutter kept out of GitHub
+rubbish/

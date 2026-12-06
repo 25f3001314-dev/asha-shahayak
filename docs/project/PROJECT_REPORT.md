@@ -202,7 +202,7 @@ with `saarika:v2.5` (`main.py:219`, `:169`, `:175`).
 ### Root and data files
 
 - `README.md:1`: architecture, demo flow, run, dashboard and WhatsApp instructions.
-- `PROJECT_REPORT.md`: this file.
+- `docs/project/PROJECT_REPORT.md`: this file.
 - `pyproject.toml:1`: Python `>=3.11`. Dependencies: fastapi, pydantic-settings,
   rapidfuzz, jinja2, httpx, pandas, sarvamai, uvicorn, python-multipart. Dev: pytest,
   pytest-asyncio (`:10`, `:22`).

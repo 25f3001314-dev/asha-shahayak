@@ -61,7 +61,7 @@ signature = hmac.new(secret, message, hashlib.sha256).hexdigest()
 }]}
 ```
 
-`event_type` is one of the ledger event types (`PAYMENT_EVENT_MODEL.md`). `occurred_at` needs a UTC
+`event_type` is one of the ledger event types (`docs/integration/PAYMENT_EVENT_MODEL.md`). `occurred_at` needs a UTC
 offset. `amount_paise` is a whole number. Keys that look like a phone, Aadhaar, account or secret are
 stripped before the body is stored (encrypted) and are never needed.
 

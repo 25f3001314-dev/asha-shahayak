@@ -2,5 +2,5 @@
 
 This layer observes government payment systems. It never initiates a payment, never
 approves one, and never reports a status that no recorded event supports. See
-GOVERNMENT_CONNECTOR_ARCHITECTURE.md.
+docs/integration/GOVERNMENT_CONNECTOR_ARCHITECTURE.md.
 """

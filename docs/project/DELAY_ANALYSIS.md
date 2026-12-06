@@ -1,10 +1,10 @@
 # Why ASHA payments are delayed, and why an ASHA cannot see the status
 
-**What this document is.** An analysis built from this repository's own documents (`GOVERNMENT_INTEGRATION_RESEARCH.md`, `UP_PAYMENT_INTEGRATION.md`, `CURRENT_SYSTEM_AUDIT.md`, `docs/PLATFORM_FOUNDATION.md`) and from the public pages those documents cite. **It is not measured data.** No government system was accessed, no payment was timed, and no ASHA or officer was interviewed. Numbers from public sources are quoted as published and were not checked independently. Where the repository could not verify something, this document says so.
+**What this document is.** An analysis built from this repository's own documents (`docs/integration/GOVERNMENT_INTEGRATION_RESEARCH.md`, `docs/integration/UP_PAYMENT_INTEGRATION.md`, `docs/project/CURRENT_SYSTEM_AUDIT.md`, `docs/PLATFORM_FOUNDATION.md`) and from the public pages those documents cite. **It is not measured data.** No government system was accessed, no payment was timed, and no ASHA or officer was interviewed. Numbers from public sources are quoted as published and were not checked independently. Where the repository could not verify something, this document says so.
 
 ## 1. The path a payment takes (Uttar Pradesh)
 
-The chain below comes from a technical partner's public description of the UP ASHA Incentive Application (IHAT), summarised in `GOVERNMENT_INTEGRATION_RESEARCH.md` section 2. It is not a government document, and the later stages (FAMS, PFMS, bank) are **not verified** by this project.
+The chain below comes from a technical partner's public description of the UP ASHA Incentive Application (IHAT), summarised in `docs/integration/GOVERNMENT_INTEGRATION_RESEARCH.md` section 2. It is not a government document, and the later stages (FAMS, PFMS, bank) are **not verified** by this project.
 
 1. The ASHA does the work and a voucher is raised.
 2. The ANM verifies it.
@@ -15,7 +15,7 @@ The chain below comes from a technical partner's public description of the UP AS
 7. The bank pays, or returns the payment.
 8. The result is reconciled.
 
-Each step is a different person, often a different system or file. The repository's own model has 11 stages (`PAYMENT_EVENT_MODEL.md`).
+Each step is a different person, often a different system or file. The repository's own model has 11 stages (`docs/integration/PAYMENT_EVENT_MODEL.md`).
 
 ## 2. Why delays happen
 
@@ -25,9 +25,9 @@ These are the structural reasons the documents point to. None is a measured caus
 |---|---|---|
 | Several hand-offs, each with its own queue | Chain above; the IHAT page says the earlier paper process involved "several people" | A claim can wait at any one desk and nobody upstream sees it |
 | Paper vouchers and manual entry at the block | IHAT page: the app replaced "manual, paper-based entry"; how much paper remains in practice is **not verified** | Entry errors and re-entry |
-| Files passed between systems (CSV or sheet upload, for example BAM to PFMS) | `UP_PAYMENT_INTEGRATION.md` | A file waits until someone uploads it. A wrong file is found late |
+| Files passed between systems (CSV or sheet upload, for example BAM to PFMS) | `docs/integration/UP_PAYMENT_INTEGRATION.md` | A file waits until someone uploads it. A wrong file is found late |
 | Monthly cycles | The usual dates (ANM about the 20th, MOIC about the 28th, BAM about the 5th of the next month) are a common pattern, not a verified rule. The stuck view labels them "सामान्य चक्र, पक्का नहीं" | A claim that just misses a date waits for the next cycle |
-| Rejections and returns without a visible reason | A return reason is stored only when the officer enters one. The ledger stores **no rejection reason** from FAMS or PFMS (`PAYMENT_EVENT_MODEL.md`) | The ASHA and the block cannot tell what to fix |
+| Rejections and returns without a visible reason | A return reason is stored only when the officer enters one. The ledger stores **no rejection reason** from FAMS or PFMS (`docs/integration/PAYMENT_EVENT_MODEL.md`) | The ASHA and the block cannot tell what to fix |
 | Identity and account mismatches | A possible cause of bank returns. This project has no data on how often it happens | A payment returns after the long wait |
 | Partial or delayed payments | IHAT lists "delayed and partial payments" among the problems the app set out to fix | The ASHA is paid less, or later, without an explanation |
 

@@ -79,4 +79,4 @@ flowchart LR
 
 For component details and implementation limitations, see
 [Platform Foundation](PLATFORM_FOUNDATION.md) and
-[Government Connector Architecture](../GOVERNMENT_CONNECTOR_ARCHITECTURE.md).
+[Government Connector Architecture](integration/GOVERNMENT_CONNECTOR_ARCHITECTURE.md).

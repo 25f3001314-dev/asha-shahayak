@@ -145,7 +145,7 @@ owner, it is out of scope.
 
 ## 7. Features implemented in this application
 
-State at the start of V3, from `CURRENT_SYSTEM_AUDIT.md`, `docs/PLATFORM_FOUNDATION.md` and the code:
+State at the start of V3, from `docs/project/CURRENT_SYSTEM_AUDIT.md`, `docs/PLATFORM_FOUNDATION.md` and the code:
 
 | Capability | State |
 |---|---|
@@ -210,10 +210,10 @@ The labels are the ones the product specification asks for. A capability can hav
 | FAMS and PFMS API, SFTP or webhook | | | | | Yes | Yes |
 | Bank and NPCI status | | | | | Yes | Yes |
 | HFR facility lookup | | | | | Yes | Yes |
-| Connector framework, state isolation, sync, reconciliation, dashboards, voice status (V3 phases 2 to 8) | Yes, see `GOVERNMENT_CONNECTOR_ARCHITECTURE.md` | Yes (mock adapters, mock government server) | Yes (our templates only) | | | |
+| Connector framework, state isolation, sync, reconciliation, dashboards, voice status (V3 phases 2 to 8) | Yes, see `docs/integration/GOVERNMENT_CONNECTOR_ARCHITECTURE.md` | Yes (mock adapters, mock government server) | Yes (our templates only) | | | |
 | Official sandbox or production connection | **None. No sandbox or production connection exists or is claimed.** | | | | | |
 
-Updated at the end of V3. Per-system detail is in `UP_PAYMENT_INTEGRATION.md`, `PFMS_INTEGRATION_SPEC.md`, `FAMS_INTEGRATION_SPEC.md` and `EKAVACH_INTEGRATION_SPEC.md`.
+Updated at the end of V3. Per-system detail is in `docs/integration/UP_PAYMENT_INTEGRATION.md`, `docs/integration/PFMS_INTEGRATION_SPEC.md`, `docs/integration/FAMS_INTEGRATION_SPEC.md` and `docs/integration/EKAVACH_INTEGRATION_SPEC.md`.
 
 ## 11. Open questions for the government owners
 

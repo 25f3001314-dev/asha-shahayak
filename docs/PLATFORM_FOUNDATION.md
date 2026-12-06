@@ -84,7 +84,7 @@ has a bug. Each has a test that runs on SQLite and on PostgreSQL.
 ## 3. Connectors (mock and file import only)
 
 `connectors/` is the original, narrow path by which payment confirmations enter the platform. The V3
-government integration layer (`government_integration/`, see `GOVERNMENT_CONNECTOR_ARCHITECTURE.md`)
+government integration layer (`government_integration/`, see `docs/integration/GOVERNMENT_CONNECTOR_ARCHITECTURE.md`)
 builds on it and adds the event ledger, synchronisation and reconciliation. It still has no live
 connector.
 
@@ -123,7 +123,7 @@ import is logged (`integration_logs`) and audited; `paid_amount_paise` counts co
 
 Everything below works on SQLite and PostgreSQL, is covered by tests, and uses **synthetic data or
 files an authorised officer provides in this platform's own template**. See
-`INTEGRATION_TEST_REPORT.md` for counts and `GOVERNMENT_CONNECTOR_ARCHITECTURE.md` for the design.
+`docs/integration/INTEGRATION_TEST_REPORT.md` for counts and `docs/integration/GOVERNMENT_CONNECTOR_ARCHITECTURE.md` for the design.
 
 * Connector interface, registry, status vocabulary with database-enforced rules, encrypted
   credentials, request signing, state isolation, identity mapping, and an append-only payment event
@@ -144,8 +144,8 @@ files an authorised officer provides in this platform's own template**. See
 Built, tested with mock and synthetic data only: the claim service (`claims_service/`, stages 1 to 6, never
 pays), source watchers and the demo story (`docs/DEMO_STORY_AND_WATCHERS.md`), the stuck-payment view, the
 Hindi WhatsApp statement, delay alerts and officer CSV notices (`docs/WHATSAPP_STATEMENT_AND_NOTICES.md`),
-the demo helpers `demo-register` and `demo-ask`, and the judge guide `DEMO_WALKTHROUGH_HI.md`. The analysis
-of delays is in `DELAY_ANALYSIS.md` (from repository documents and public sources, not measured data).
+the demo helpers `demo-register` and `demo-ask`, and the judge guide `docs/project/DEMO_WALKTHROUGH_HI.md`. The analysis
+of delays is in `docs/project/DELAY_ANALYSIS.md` (from repository documents and public sources, not measured data).
 
 Partial or not built in V4:
 
@@ -189,4 +189,4 @@ Partial or not built in V4:
 * **Not tested here:** any real government endpoint (never contacted); Meta WhatsApp and Sarvam
   against their live services; the Docker image (no Docker daemon); the GitHub Actions workflow;
   browser behaviour beyond HTTP tests and a curl smoke test; load beyond the small timing run in
-  `INTEGRATION_TEST_REPORT.md`; accessibility; backup and restore.
+  `docs/integration/INTEGRATION_TEST_REPORT.md`; accessibility; backup and restore.

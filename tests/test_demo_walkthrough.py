@@ -1,4 +1,4 @@
-"""The commands in DEMO_WALKTHROUGH_HI.md: demo-register and demo-ask, run on a scratch database.
+"""The commands in docs/project/DEMO_WALKTHROUGH_HI.md: demo-register and demo-ask, run on a scratch database.
 
 What is under test: only DEMO-ASHA-* IDs can be registered by the helper, a registered demo ASHA gets
 her own badged statement and nobody else's, a stranger's phone gets no payment data, and an officer

@@ -1,6 +1,6 @@
 """Uttar Pradesh. The only state with working adapters (mock and platform-template file import).
 
-Only facts read from a source (GOVERNMENT_INTEGRATION_RESEARCH.md, section 2 and 3) are marked
+Only facts read from a source (docs/integration/GOVERNMENT_INTEGRATION_RESEARCH.md, section 2 and 3) are marked
 verified. The approval chain comes from a technical partner's publication (IHAT), not a
 government document, and says so. No scheme identifier or incentive head code was found in any
 source, so none is invented: the heads below are `sample` and are never written to

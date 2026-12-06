@@ -27,7 +27,7 @@ integration table carries `state_code`, and a user sees only their own state
    interface document of each system (API, SFTP or file layout), the official scheme and head codes,
    the approval hierarchy, test credentials for a sandbox. Do not start an adapter without the
    document. The research for UP found that several systems publish nothing public
-   (`GOVERNMENT_INTEGRATION_RESEARCH.md`).
+   (`docs/integration/GOVERNMENT_INTEGRATION_RESEARCH.md`).
 2. **Create the profile.** Add `asha_shahayak/government_integration/states/<state>.py` with a
    `StateProfile`. Copy a template (`rajasthan.py`, `odisha.py`, `haryana.py`, `uttarakhand.py`,
    `generic.py`).
@@ -35,7 +35,7 @@ integration table carries `state_code`, and a user sees only their own state
    keep everything else `not_verified` or `sample`. A verified entry without a source is refused,
    and only verified heads (with scheme codes and a start date) are written to `scheme_mappings`.
 4. **Write the adapter if the state has an interface this project may use.** A `Connector`
-   subclass; see `CONNECTOR_DEVELOPER_GUIDE.md`. Register it with
+   subclass; see `docs/integration/CONNECTOR_DEVELOPER_GUIDE.md`. Register it with
    `registry.register_adapter(state, system, mode, factory)`.
 5. **Register the profile** in `states/registry.py::default_registry` (or call `register_state` in a
    test).
@@ -73,4 +73,4 @@ configuration rows.
 UP is the only state with working adapters (mock and platform-template file import). Its approval
 chain (ASHA, ANM, BCPM, MOIC, BAM) comes from a published description by a technical partner (IHAT),
 not a government document, and no scheme identifier or head code has been verified, so none is
-recorded. See `UP_PAYMENT_INTEGRATION.md`.
+recorded. See `docs/integration/UP_PAYMENT_INTEGRATION.md`.
