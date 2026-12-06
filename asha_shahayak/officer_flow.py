@@ -87,7 +87,8 @@ def _data(settings: Settings, principal: Principal, mode: str, message: str | No
     for entry in reversed(log):
         trail.setdefault(entry["row_id"], []).append(entry)
     ashas = []
-    for asha_id in sorted({r["asha_id"] for r in rows if r["asha_id"]} | registry_ids):
+    shown = {a for a in ({r["asha_id"] for r in rows if r["asha_id"]} | registry_ids) if not a.startswith("DEMO-ASHA-")}
+    for asha_id in sorted(shown):
         mine = [r for r in rows if r["asha_id"] == asha_id]
         amount = lambda r, key="approved_amount": r.get(key) or 0
         ashas.append({

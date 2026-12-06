@@ -116,7 +116,6 @@ def prepare(directory: Path) -> DemoRun:
     from .db.models import User, Worker
     from .government_integration.core.crypto import SecretBox
     from .government_integration.demo_story import build_demo_story
-    from .registry import AshaRegistry
 
     values, created = load_or_create_secrets(directory)
     database_path = apply_environment(values, directory)
@@ -152,10 +151,7 @@ def prepare(directory: Path) -> DemoRun:
                 user.locked_until = None
                 users_created.append(f"{username} (password reset)")
 
-    registry = AshaRegistry(settings.database_path, settings.session_salt)
-    for asha_id, phone in DEMO_PHONES.items():
-        registry.import_csv(f"asha_id,phone_number\n{asha_id},{phone}\n".encode())
-        registry.bind_sender(asha_id, phone)
+    # No fictional ASHAs are put in the WhatsApp registry: the MOIC registers the real ones.
     return DemoRun(directory, database_path, password, created, story_loaded, users_created)
 
 
