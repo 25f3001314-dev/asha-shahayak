@@ -274,3 +274,10 @@ async def register_page(request: Request, settings: Annotated[Settings, Depends(
 
 
 router.add_api_route("/dashboard/register", register_page, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)
+
+
+async def approved_page(request: Request, settings: Annotated[Settings, Depends(get_settings)]):
+    return await _page(request, settings, Permission.STATUS_DECIDE, "moic", "approved_claims.html")
+
+
+router.add_api_route("/dashboard/approved", approved_page, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)

@@ -134,7 +134,7 @@ async def test_register_an_asha_and_no_sample_data_ships(client, make_user, sett
     settings.session_salt = SALT
     await sign_in(client, make_user(Role.MOIC))
     page = (await client.get("/dashboard/approvals")).text
-    assert "Load 3 sample" not in page and "CHC Ramnagar" in page and "Register an ASHA" in page
+    assert "Load 3 sample" not in page and "CHC Ramnagar" in page and "Register a new ASHA" in page
     bad = await client.post("/dashboard/ashas", follow_redirects=True,
                             data={"csrf_token": csrf(page), "asha_id": "A,1", "name": "X", "phone": "919876543210"})
     assert "ASHA ID can only have" in bad.text
@@ -214,3 +214,15 @@ async def test_open_demo_chat_adds_a_new_asha_id_by_itself(client, settings, mon
         assert db.query(Worker).filter(Worker.asha_id == "ASHA-106").count() == 1
     bad = await client.post("/api/text", json={"text": "ASHA-1; DROP"}, headers={"x-session-id": "session-four"})
     assert bad.status_code == 200
+
+
+async def test_register_and_approved_pages_have_back_but_no_sign_out(client, make_user, settings):
+    settings.session_salt = SALT
+    await sign_in(client, make_user(Role.MOIC))
+    await load_samples(client, settings)
+    main = (await client.get("/dashboard/approvals")).text
+    assert "Sign out" in main and "Back" not in main and "Register an ASHA" not in main
+    register = (await client.get("/dashboard/register")).text
+    assert "Register a new ASHA" in register and "Back" in register and "Sign out" not in register
+    approved = (await client.get("/dashboard/approved")).text
+    assert "Approved, waiting for funding" in approved and "Back" in approved and "ASHA-101" in approved

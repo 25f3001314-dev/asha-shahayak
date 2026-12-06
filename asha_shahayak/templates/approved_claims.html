@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Approved, waiting for funding</title>
+  <style>
+    :root { --ink:#172033; --muted:#667085; --line:#dfe5ee; --primary:#1769aa; --green:#176b3a; --red:#9b1c1c; --amber:#7a4b00; }
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--ink); background:#f4f7fb; font:15px/1.5 system-ui,-apple-system,"Segoe UI","Noto Sans Devanagari",sans-serif; }
+    .topbar { background:#eaf2fb; border-bottom:1px solid var(--line); }
+    .topbar-inner, .shell { width:min(1180px,calc(100% - 32px)); margin:auto; }
+    .topbar-inner { position:relative; text-align:center; padding:12px 64px; }
+    .topbar-inner strong { font-size:1.6rem; }
+    .topbar-inner .muted { font-size:1.2rem; }
+    .shell { padding:28px 0 48px; }
+    h1 { margin:0 0 6px; font-size:clamp(1.4rem,3vw,1.8rem); }
+    .muted { color:var(--muted); }
+    .back { display:inline-block; margin-bottom:16px; padding:7px 14px; border:1px solid #c9d2df; border-radius:7px; background:#fff; color:var(--ink); text-decoration:none; font-weight:600; }
+    .card { background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:0 2px 8px rgb(23 32 51 / 5%); padding:20px; margin-top:18px; }
+    .item { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-top:12px; background:#fafbfd; }
+    .item:first-child { margin-top:0; }
+    .badge { display:inline-block; border-radius:999px; font-size:.78rem; font-weight:600; padding:2px 10px; white-space:nowrap; }
+    .grey { background:#eef0f4; color:#475467; } .amber { background:#fff6e0; color:var(--amber); }
+    .blue { background:#e3f0fb; color:#0f4f82; } .green { background:#e9f8ef; color:var(--green); } .red { background:#fdecec; color:var(--red); }
+    a { color:var(--primary); }
+    .menu { position:absolute; left:0; top:12px; text-align:left; }
+    .menu summary { list-style:none; cursor:pointer; font-size:1.5rem; line-height:1; padding:6px 12px; border:1px solid #c9d2df; border-radius:7px; background:#fff; user-select:none; }
+    .menu summary::-webkit-details-marker { display:none; }
+    .menu nav { position:absolute; top:46px; left:0; background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:0 6px 18px rgb(23 32 51 / 12%); min-width:240px; z-index:30; padding:6px; }
+    .menu nav a { display:block; padding:10px 12px; border-radius:7px; color:var(--ink); text-decoration:none; }
+    .menu nav a:hover { background:#f0f4fa; }
+  </style>
+</head>
+<body>
+{% macro line(r) %}<strong>{{ r.asha_id }}</strong> &middot; {{ r.head|replace("_"," ") }} &middot; {{ r.month|title }}
+  <span class="badge {{ stage_class[r.stage] }}">{{ stage_text[r.stage] }}</span><br>
+  <span class="muted">Claimed ₹{{ r.claimed_amount if r.claimed_amount is not none else "-" }} &middot; Approved ₹{{ r.approved_amount if r.approved_amount is not none else "-" }}</span>
+  {% if r.intake_id %}<br><span class="muted">From the ASHA's photo form ({{ r.claim_number }}) &middot; <a href="/dashboard/photo-claims/{{ r.intake_id }}/document" target="_blank" rel="noopener">View the photo</a></span>{% endif %}{% endmacro %}
+<div class="topbar"><div class="topbar-inner">
+  <div><strong>ASHA Sahayak</strong><br><span class="muted">Medical Officer In-Charge (MOIC) Portal</span></div>
+  <details class="menu"><summary aria-label="Menu">&#9776;</summary><nav>
+    <a href="/dashboard/approvals">Approvals</a>
+    <a href="/dashboard/approved">Approved, waiting for funding</a>
+    <a href="/dashboard/register">Register a new ASHA</a>
+  </nav></details>
+</div></div>
+<main class="shell">
+  <a class="back" href="/dashboard/approvals">&larr; Back</a>
+  <h1>Approved, waiting for funding</h1>
+  <p class="muted">Claims you approved. The payment officer records the funding next.</p>
+  <section class="card">
+    {% if payment_queue %}
+      {% for r in payment_queue %}<div class="item">{{ line(r) }}</div>{% endfor %}
+    {% else %}
+      <p class="muted" style="margin:0">No approved claims are waiting for funding.</p>
+    {% endif %}
+  </section>
+</main>
+</body>
+</html>

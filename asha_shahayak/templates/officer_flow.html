@@ -63,6 +63,7 @@
     {% if can_sign_out %}<form method="post" action="/dashboard/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="signout" type="submit">Sign out</button></form>{% endif %}</div>
   {% if mode == "moic" %}<details class="menu"><summary aria-label="Menu">&#9776;</summary><nav>
     <a href="/dashboard/approvals">Approvals</a>
+    <a href="/dashboard/approved">Approved, waiting for funding</a>
     <a href="/dashboard/register">Register a new ASHA</a>
   </nav></details>{% endif %}
 </div></div>
@@ -94,7 +95,7 @@
           <input class="wide" type="text" name="reason" placeholder="Comment / reason for rejection (the ASHA will be told)" required>
           <button class="reject" type="submit">Reject</button></form></div>{% endfor %}</section>{% endif %}
     
-    {% if payment_queue %}<section class="card"><h2>Approved by you, waiting for funding</h2>{% for r in payment_queue %}<div class="item">{{ line(r) }}</div>{% endfor %}</section>{% endif %}
+    
   {% else %}
     {% if payment_queue %}<section class="card"><h2>Approved claims waiting for funding</h2>
       {% for r in payment_queue %}<div class="item">{{ line(r) }}
