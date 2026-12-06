@@ -90,6 +90,8 @@ class StatusStore:
                 "unit_count": "INTEGER",
                 "rate_rupees": "INTEGER",
                 "remark": "TEXT",
+                "intake_id": "TEXT",
+                "claim_number": "TEXT",
             }
             for name, definition in migrations.items():
                 if name not in columns:
@@ -320,7 +322,7 @@ class StatusStore:
 
     _ROW_COLUMNS = (
         "id, asha_id, month, head, claimed_amount, approved_amount, stage, stage_date, "
-        "remark, source, voucher_line, unit_count, rate_rupees"
+        "remark, intake_id, claim_number, source, voucher_line, unit_count, rate_rupees"
     )
 
     def rows_with_id(self) -> list[dict]:
@@ -356,3 +358,25 @@ class StatusStore:
         if not changed:
             raise ValueError("this payment is no longer in the stage you expected")
         return self.get_row(row_id)
+
+    def add_photo_rows(
+        self, asha_id: str, month: str, lines: list[tuple[str, int, int]], *,
+        intake_id: str, claim_number: str, stage_date: str,
+    ) -> int:
+        """Rows from a confirmed photo form. Each is (head, claimed rupees, count). They start at
+        `moic_pending`: the amount is computed by the rate rules, never read from the photo."""
+        with self._connect() as db:
+            have = db.execute(
+                "SELECT 1 FROM officer_status WHERE claim_number = ? LIMIT 1", (claim_number,)
+            ).fetchone()
+            if have:
+                return 0
+            db.executemany(
+                "INSERT INTO officer_status (asha_id, month, head, claimed_amount, approved_amount, "
+                "stage, stage_date, remark, intake_id, claim_number) "
+                "VALUES (?, ?, ?, ?, ?, 'moic_pending', ?, ?, ?, ?)",
+                [(asha_id, month, head, amount, amount, stage_date,
+                  f"From photo form, {count} done", intake_id, claim_number)
+                 for head, amount, count in lines],
+            )
+        return len(lines)

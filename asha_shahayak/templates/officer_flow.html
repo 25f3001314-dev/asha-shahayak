@@ -43,7 +43,8 @@
 <body>
 {% macro line(r) %}<strong>{{ r.asha_id }}</strong> · {{ r.head|replace("_"," ") }} · {{ r.month|title }}
   <span class="badge {{ stage_class[r.stage] }}">{{ stage_text[r.stage] }}</span><br>
-  <span class="muted">Claimed ₹{{ r.claimed_amount if r.claimed_amount is not none else "-" }} · Approved ₹{{ r.approved_amount if r.approved_amount is not none else "-" }}</span>{% endmacro %}
+  <span class="muted">Claimed ₹{{ r.claimed_amount if r.claimed_amount is not none else "-" }} · Approved ₹{{ r.approved_amount if r.approved_amount is not none else "-" }}</span>
+  {% if r.intake_id %}<br><span class="muted">From the ASHA's photo form ({{ r.claim_number }}) · <a href="/dashboard/photo-claims/{{ r.intake_id }}/document" target="_blank" rel="noopener">View the photo</a></span>{% endif %}{% endmacro %}
 <div class="topbar"><div class="topbar-inner">
   <div><strong>ASHA सहायक</strong><br><span class="muted">{% if mode == "moic" %}MOIC{% else %}Payment officer (BAM){% endif %}</span></div>
   <div class="who"><span>Signed in as <strong>{{ signed_in_as }}</strong></span>
@@ -70,9 +71,10 @@
       {% for r in moic_queue %}<div class="item">{{ line(r) }}
         <form class="inline" method="post" action="/dashboard/approvals/{{ r.id }}/approve"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <label>Approve amount ₹ <input class="narrow" type="number" min="0" name="approved_amount" value="{{ r.claimed_amount if r.claimed_amount is not none else 0 }}"></label>
+          <input class="wide" type="text" name="comment" placeholder="Comment (optional)">
           <button class="approve" type="submit">Approve</button></form>
         <form class="inline" method="post" action="/dashboard/approvals/{{ r.id }}/reject"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <input class="wide" type="text" name="reason" placeholder="Reason for rejection (the ASHA will be told)" required>
+          <input class="wide" type="text" name="reason" placeholder="Comment / reason for rejection (the ASHA will be told)" required>
           <button class="reject" type="submit">Reject</button></form></div>{% endfor %}</section>{% endif %}
     {% if not rows and can_load_samples %}<section class="card"><h2>Start with sample data</h2>
       <p class="muted">Load 3 sample ASHAs (ASHA-101, ASHA-102, ASHA-103), each with her own separate record.</p>

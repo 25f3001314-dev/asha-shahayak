@@ -12,7 +12,7 @@ from ..auth.principal import Principal
 from ..config import Settings
 from ..db.engine import session_scope
 from ..db.enums import Role
-from ..db.models import Claim, PhotoIntake, Worker
+from ..db.models import Claim, ClaimItem, IncentiveHead, PhotoIntake, Worker
 from ..government_integration.dashboards.worker_access import worker_for_registered_asha_id
 from ..registry import AshaRegistry
 from .rates import resolve_activity_rates
@@ -330,6 +330,17 @@ def confirm_latest_photo(
                 raise ClaimError("claim_not_buildable", "no eligible claim items", 422)
             store.link_claim(db, intake, result.claim.id)
             demo_notice = any(line.demo_rate for line in validation.lines)
+            status_lines = [
+                (head.code.lower(), (item.calculated_amount_paise or 0) // 100, item.quantity)
+                for item, head in db.execute(
+                    sa.select(ClaimItem, IncentiveHead)
+                    .join(IncentiveHead, ClaimItem.incentive_head_id == IncentiveHead.id)
+                    .where(ClaimItem.claim_id == result.claim.id)
+                )
+            ]
+            status_ref = (
+                current_worker.asha_id, extraction.period_month, str(intake.id), result.claim.claim_number
+            )
     except (ClaimError, PhotoIntakeError) as error:
         logger.warning("photo claim creation refused: %s", type(error).__name__)
         with session_scope(settings) as db:
@@ -338,12 +349,33 @@ def confirm_latest_photo(
                 intake.status = "failed"
         return "दावा सुरक्षित रूप से नहीं बन पाया। कृपया ANM से संपर्क करें।"
 
+    _show_to_moic(settings, status_ref, status_lines)
     if demo_notice:
         return (
             "आपकी पुष्टि दर्ज हुई और फ़ॉर्म ANM की समीक्षा के लिए भेजा गया। "
             "यह गणना डेमो दर पर है; यह आधिकारिक हक़ नहीं है।"
         )
     return "आपकी पुष्टि दर्ज हुई और फ़ॉर्म ANM की समीक्षा के लिए भेजा गया।"
+
+
+def _show_to_moic(settings: Settings, ref: tuple, lines: list[tuple[str, int, int]]) -> None:
+    """Put the confirmed form on the MOIC approvals page (and so in the ASHA's record, which the
+    chatbot answers from). Failure here never undoes the claim: it is logged and the ASHA is
+    still told her form was received."""
+    import calendar
+    from datetime import date
+
+    from ..status import StatusStore
+
+    asha_id, month_number, intake_id, claim_number = ref
+    month = calendar.month_name[month_number].lower()
+    try:
+        StatusStore(settings.database_path).add_photo_rows(
+            asha_id, month, lines, intake_id=intake_id,
+            claim_number=claim_number, stage_date=date.today().isoformat(),
+        )
+    except Exception:
+        logger.exception("could not show the photo claim on the MOIC page")
 
 
 async def _send_reply(settings: Settings, to: str, text: str, *, receipt_id: str) -> None:

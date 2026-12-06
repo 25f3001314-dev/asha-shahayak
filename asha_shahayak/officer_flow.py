@@ -154,15 +154,18 @@ async def approve(
             raise ValueError("amount cannot be negative")
         if row["claimed_amount"] is not None and amount > row["claimed_amount"]:
             raise ValueError("approved amount cannot be more than the claimed amount")
+        comment = str(form.get("comment") or "").strip()[:200]
         updated = store.advance(row_id, expected_stage="moic_pending", new_stage="bam_pending",
-                                stage_date=_today(), remark=f"Approved by {principal.username}",
+                                stage_date=_today(),
+                                remark=f"Approved by {principal.username}" + (f": {comment}" if comment else ""),
                                 approved_amount=amount)
     except ValueError as error:
         return _back("/dashboard/approvals", f"Error: {error}", True)
     ActionLog(settings.database_path).add(
         principal, "approved", updated,
         f"{updated['head']} {updated['month']}: approved ₹{updated['approved_amount']} "
-        f"(claimed ₹{updated['claimed_amount']}). Sent to payment officer.")
+        f"(claimed ₹{updated['claimed_amount']}). Sent to payment officer."
+        + (f" Comment: {comment}" if comment else ""))
     await audit(settings, principal, "status.approve", resource_type="officer_status",
                 resource_id=str(row_id), detail={"approved": updated["approved_amount"]})
     return _back("/dashboard/approvals",

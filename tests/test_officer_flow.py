@@ -97,3 +97,20 @@ async def test_open_demo_chat_needs_no_sign_in_only_when_switched_on(client, set
     health = (await client.get("/api/health")).json()
     assert health["open_chat"] is True
     assert (await client.post("/api/text", json={"text": "ASHA-101"})).status_code == 200
+
+
+async def test_photo_form_rows_reach_the_moic_page_then_payment_then_the_bot(client, make_user, settings):
+    store = StatusStore(settings.database_path)
+    assert store.add_photo_rows(
+        "ASHA-201", "march", [("vaccination", 300, 3), ("home_visit", 450, 9)],
+        intake_id="11111111-1111-1111-1111-111111111111", claim_number="CLM-1", stage_date="2026-03-30") == 2
+    assert store.add_photo_rows("ASHA-201", "march", [("vaccination", 300, 3)], intake_id="x",
+                                claim_number="CLM-1", stage_date="2026-03-30") == 0  # no duplicates
+    await sign_in(client, make_user(Role.MOIC))
+    page = (await client.get("/dashboard/approvals")).text
+    assert "photo-claims/11111111-1111-1111-1111-111111111111/document" in page and "ASHA-201" in page
+    rid = row_id(settings, "ASHA-201", "vaccination", "march")
+    ok = await client.post(f"/dashboard/approvals/{rid}/approve", follow_redirects=True,
+                           data={"csrf_token": csrf(page), "approved_amount": "300", "comment": "Checked the form"})
+    assert "Approved ASHA-201" in ok.text and "Checked the form" in ok.text
+    assert StatusStore(settings.database_path).get_row(rid)["stage"] == "bam_pending"

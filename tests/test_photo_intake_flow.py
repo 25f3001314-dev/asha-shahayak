@@ -147,3 +147,8 @@ async def test_explicit_yes_builds_monthly_claim_through_existing_claim_service(
         assert activity.evidence_ref.startswith("photo-intake:")
         assert claim.period_year == 2026 and claim.period_month == 3
         assert claim.calculated_amount_paise == 20_000
+    from asha_shahayak.status import StatusStore
+
+    rows = StatusStore(settings.database_path).rows_with_id()
+    assert len(rows) == 1 and rows[0]["stage"] == "moic_pending" and rows[0]["month"] == "march"
+    assert rows[0]["claimed_amount"] == 200 and rows[0]["intake_id"] and rows[0]["claim_number"]
