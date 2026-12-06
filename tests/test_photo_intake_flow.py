@@ -248,3 +248,26 @@ async def test_the_reply_shows_what_was_read_and_which_row_failed(tmp_path, monk
         settings, FakeMediaClient(), "R2", reply=collect,
     )
     assert "क्रम 1: 2 × ₹200 = ₹400" in said[-1] and "हाँ या नहीं" in said[-1]
+
+
+async def test_unclear_form_reply_says_what_the_header_read_and_what_is_missing(tmp_path, monkeypatch):
+    import asha_shahayak.claims_intake.service as service
+
+    settings = _settings(tmp_path)
+    _prepare(settings)
+    blank = ActivityRow(sequence=1, incentive_per_unit_rupees=Decimal("200"))
+    extraction = DocumentExtraction(asha_id=None, asha_name="Test Worker", period_month=None, period_year=2026,
+                                    rows=[blank])
+    monkeypatch.setattr(service, "get_document_reader", lambda _s: MockDocumentReader(extraction))
+    said: list[str] = []
+
+    async def collect(text):
+        said.append(text)
+
+    await process_photo_document(
+        {"from": SENDER, "type": "image", "id": "wamid-z", "image": {"id": "media-1"}},
+        settings, FakeMediaClient(), "R1", reply=collect,
+    )
+    last = said[-1]
+    assert "पढ़ा गया → ID: —, नाम: Test Worker" in last and "कमी:" in last
+    assert "ASHA ID" in last and "माह" in last and "भरी हुई पंक्तियाँ" in last

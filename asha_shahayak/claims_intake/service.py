@@ -1,6 +1,7 @@
 """WhatsApp document intake, ASHA confirmation, and claim creation."""
 
 import logging
+import re
 from collections import defaultdict
 from typing import Any
 
@@ -66,6 +67,38 @@ def _read_summary(validation: IntakeValidation, *, only_problems: bool = False, 
     if extra > 0:
         rows.append(f"... और {extra} पंक्तियाँ")
     return "\n".join(rows)
+
+
+_MISSING_TEXT = {
+    "asha_id": "ASHA ID", "asha_name": "नाम", "period_month": "माह", "period_year": "वर्ष",
+    "rows": "भरी हुई पंक्तियाँ",
+}
+_FIELD_TEXT = {
+    "monthly_quantity": "संख्या", "activity": "गतिविधि", "program": "कार्यक्रम",
+    "incentive_per_unit_rupees": "दर", "asha_total_rupees": "कुल राशि", "bcpm_total_rupees": "BCPM राशि",
+}
+
+
+def _diagnosis(extraction: Any, validation: IntakeValidation) -> str:
+    """Say what the reader saw in the header and exactly which fields were missing."""
+    seen = (
+        f"ID: {extraction.asha_id or '—'}, नाम: {extraction.asha_name or '—'}, "
+        f"माह: {extraction.period_month or '—'}/{extraction.period_year or '—'}, "
+        f"भरी पंक्तियाँ: {len(validation.lines)}"
+    )
+    gaps: list[str] = []
+    for name in validation.missing_fields:
+        found = re.fullmatch(r"rows\[(\d+)\]\.(\w+)", name)
+        if found:
+            index = int(found.group(1)) - 1
+            serial = validation.lines[index].sequence if 0 <= index < len(validation.lines) else found.group(1)
+            gaps.append(f"क्रम {serial}: {_FIELD_TEXT.get(found.group(2), found.group(2))}")
+        else:
+            gaps.append(_MISSING_TEXT.get(name, name))
+    text = f"पढ़ा गया → {seen}"
+    if gaps:
+        text += "\nकमी: " + ", ".join(gaps[:6]) + (f" ... (+{len(gaps) - 6})" if len(gaps) > 6 else "")
+    return text
 
 
 def _guidance(validation: IntakeValidation) -> str:
@@ -233,8 +266,10 @@ async def process_photo_document(
             else:
                 data = validation.as_dict()
                 problems = _read_summary(validation, only_problems=True)
-                if problems and message_text:
-                    message_text += f"\nपढ़ा गया:\n{problems}"
+                if message_text:
+                    message_text += f"\n{_diagnosis(extraction, validation)}"
+                    if problems:
+                        message_text += f"\n{problems}"
         store.save_extraction(
             db, intake, extraction, status=status, validation=data
         )
