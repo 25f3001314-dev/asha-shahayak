@@ -398,3 +398,10 @@ router.add_api_route("/payment/rows/{row_id}/pay", payment_pay, methods=["POST"]
 router.add_api_route("/logout", logout, methods=["GET", "POST"])
 make_login_routes("moic")
 make_login_routes("payment")
+
+
+async def home(request: Request):
+    return templates.TemplateResponse(request, "home.html", {}, headers=NO_STORE)
+
+
+router.add_api_route("/", home, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)

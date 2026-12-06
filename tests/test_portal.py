@@ -119,3 +119,10 @@ async def test_signed_in_moic_opens_dashboard_without_token(settings):
         assert (await c.get("/dashboard")).status_code == 401
         await login(c, "moic", "moic-pass")
         assert (await c.get("/dashboard")).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_home_page_links_to_logins():
+    async with client() as c:
+        page = await c.get("/")
+    assert page.status_code == 200 and "/moic/login" in page.text and "/payment/login" in page.text
