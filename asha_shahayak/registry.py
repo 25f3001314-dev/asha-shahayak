@@ -103,6 +103,23 @@ class AshaRegistry:
                 )
             return True
 
+    def bind_open_demo_chat(self, asha_id: str, sender: str) -> bool:
+        """Demo only (ASHA_DEMO_OPEN_CHAT): the web chat has no phone number, so the ASHA the
+        visitor names is linked to this chat session. Real WhatsApp senders never use this."""
+        phone_hash = sender_hash(sender, self.salt)
+        with self._connect() as db:
+            if not db.execute("SELECT 1 FROM asha_registry WHERE asha_id = ?", (asha_id.upper(),)).fetchone():
+                return False
+            db.execute(
+                "UPDATE asha_registry SET bound_phone_hash = NULL, bound_at = NULL WHERE bound_phone_hash = ?",
+                (phone_hash,),
+            )
+            db.execute(
+                "UPDATE asha_registry SET bound_phone_hash = ?, bound_at = ? WHERE asha_id = ?",
+                (phone_hash, datetime.now(timezone.utc).isoformat(), asha_id.upper()),
+            )
+        return True
+
     def resolve_sender(self, sender: str) -> str | None:
         phone_hash = sender_hash(sender, self.salt)
         with self._connect() as db:

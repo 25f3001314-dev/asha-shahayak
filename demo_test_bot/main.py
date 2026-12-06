@@ -353,6 +353,9 @@ def bot_response(
     else:
         selected = requested_id
         set_selected_asha_id(session_id, requested_id)
+        if settings.demo_open_chat:
+            # The open demo chat has no phone: link this chat to the ASHA so a photo or "हाँ" works.
+            AshaRegistry(settings.database_path, settings.session_salt).bind_open_demo_chat(requested_id, sender)
         if not remaining:
             reply = (
                 f"ASHA ID {selected} चुन ली गई है। "

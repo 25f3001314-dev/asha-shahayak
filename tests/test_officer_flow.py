@@ -155,7 +155,7 @@ async def test_chat_photo_endpoint_validates_and_replies(client, settings, monke
     assert (await client.post("/api/photo", content=b"")).status_code == 400
     assert (await client.post("/api/photo", content=b"not an image at all")).status_code == 415
     # A real-looking JPEG from an unregistered chat session is told to register first.
-    r = await client.post("/api/photo", content=b"\xff\xd8\xff" + b"0" * 64, headers={"x-session-id": "t1"})
+    r = await client.post("/api/photo", content=b"\xff\xd8\xff" + b"0" * 64, headers={"x-session-id": "session-two"})
     assert r.status_code == 200
     body = r.json()
     assert body["kind"] == "photo" and body["replies"]
@@ -166,3 +166,21 @@ async def test_expired_session_form_post_goes_back_to_sign_in(client):
     r = await client.post("/dashboard/ashas", data={"asha_id": "ASHA-1", "name": "x", "phone": "919876543210"},
                           follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/dashboard/login"
+
+
+async def test_naming_an_asha_in_the_open_demo_chat_links_the_chat_for_photos(client, settings, monkeypatch):
+    import demo_test_bot.main as demo_main
+
+    monkeypatch.setattr(demo_main, "settings", settings)
+    settings.demo_enabled = True
+    settings.demo_open_chat = True
+    settings.session_salt = SALT
+    registry = AshaRegistry(settings.database_path, SALT)
+    registry.import_csv(b"asha_id,phone_number\nASHA-101,919876543210\n")
+    r = await client.post("/api/text", json={"text": "ASHA-101"}, headers={"x-session-id": "session-one"})
+    assert r.status_code == 200
+    from demo_test_bot.main import _scoped_session
+
+    sender = "demo-" + _scoped_session(demo_main.Principal(
+        username="demo-guest", role=Role.ASHA, auth_method="demo_guest", permissions=frozenset()), "session-one")
+    assert registry.resolve_sender(sender) == "ASHA-101"
