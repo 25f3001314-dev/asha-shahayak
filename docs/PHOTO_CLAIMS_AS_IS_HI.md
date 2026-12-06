@@ -156,3 +156,27 @@
 ## 8. आगे का क्रम
 
 इस audit के बाद सीधे सेक्शन 7 की P0 सूची पर, ऊपर के default के साथ। payment का कोई नया लेखन नहीं (नए modules में `paid` या `paid_amount_paise` का grep हर चरण में)।
+
+## 9. बनाने के बाद की स्थिति
+
+ऊपर के सेक्शन 1 से 8 **कोड बदलने से पहले** के audit हैं और वैसे ही रखे गए हैं (उनमें "नहीं बना" का मतलब उस समय की स्थिति है)। नीचे की तालिका आज की स्थिति है। विवरण `.kiro/specs/asha-photo-claims/design.md` में।
+
+**Tests:** SQLite 934 passed, 322 skipped (baseline 727/249)। PostgreSQL 16: 1254 passed, 2 skipped (baseline 974/2)। नए modules में `paid_amount_paise`, ledger या भुगतान का कोई लेखन नहीं (test और grep से जाँचा)। Alembic head 0010।
+
+| हिस्सा | स्थिति |
+|---|---|
+| दस्तावेज़-पाठक (Sarvam `doc_ai` SDK, Gemini वैकल्पिक, mock, offline demo पाठक) | बना। **Sarvam और Gemini सिर्फ़ mock से test हुए, असली सेवा पर नहीं** |
+| इंजन-1 (जाँच, OK / REVIEW / INCOMPLETE, हिंदी सुझाव) | बना, 26 mutants सब पकड़े गए |
+| encrypted फ़ोटो भंडार, retention (90 दिन), audited पढ़ना | बना |
+| WhatsApp `image` और `document`, हाँ/नहीं, दावा बनना | बना। **असली नंबर पर test नहीं, mock-tested** |
+| flag बंद होने पर विनम्र संदेश, text/audio पहले जैसे | बना, tested |
+| demo bot `/api/photo`, `/api/notices`, कैमरा बटन (वही pipeline) | बना |
+| MOIC समीक्षा स्क्रीन (फ़ोटो, zoom, ⚠, तीन बटन, राशि का खेत नहीं) | बनी, tested |
+| चरणों के संदेश (text और आवाज़), "क्यों reject हुआ?", "मेरा दावा कहाँ है?", "क्या छूटा?" | बने। WhatsApp पर संदेश आशा के **अगले संदेश के बाद** जाते हैं। आवाज़ (TTS, pace 0.9) mock-tested |
+| `demo-fast-forward`, `demo-anm`, `demo-up` में flags | बने |
+| CSV नियम v2 (`docs/CSV_RULE_V2_HI.md`, यहाँ नए सिरे से बना) | बना, पुराने 4 और 7 कॉलम चलते हैं |
+| रेट-सूची का मसौदा CLI (`rate-card-draft`, `rate-card-verify`) | बना, mock-tested। **असली फ़ॉर्म की फ़ोटो पर नहीं चला, और सत्यापित सूची को अभी कोई engine पढ़ता नहीं** |
+| सहमति, फ़ोन का encrypted भंडारण और बंद window के लिए Meta template | **नहीं बना** (P1) |
+| असली दरें | **नहीं हैं**। डेमो दरें काल्पनिक हैं, सिर्फ़ `ASHA_DEMO_MODE=1` पर |
+
+सेक्शन 7 के खुले सवालों के चुने हुए default (और जो बाद में बदले) `design.md` में दर्ज हैं। उनमें से बदला हुआ: सवाल 5 (हर पंक्ति `FORM-A<n>` head और `quantity = units` के साथ, `claims_service` बिना बदले), सवाल 6 (एक ही BCPM खाता काफ़ी है क्योंकि दावा intake खाता दर्ज करता है), सवाल 8 (image सीधे चलती है, PDF में बदलना नहीं पड़ा)। `claims_intake/` और spec उपयोगकर्ता के Codespace से मिलाना बाकी है (नए modules अलग-अलग रखे गए हैं ताकि हाथ से मिलाना आसान रहे)।

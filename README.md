@@ -170,6 +170,32 @@ Branch `feature/v4-whatsapp-payment-journey` builds on V3 so an ASHA can ask on 
 
 Tests: SQLite 668 passed, 248 skipped. PostgreSQL 16: 914 passed, 2 skipped (audio tests need `ffmpeg`). Mutation check: 57 of 57 mutants caught. Details in [`INTEGRATION_TEST_REPORT.md`](INTEGRATION_TEST_REPORT.md).
 
+## V5: photo claims (ASHA incentive form by WhatsApp)
+
+Branch `feature/v5-photo-claims`. An ASHA sends a photo (or PDF) of her monthly incentive form. A document reader extracts the lines, rule code checks them, she confirms with yes or no, and a claim goes ANM, BCPM, MOIC. The MOIC reviews the photo with warning marks and approves, rejects or returns it (a reason is required for the last two). She is told every stage in Hindi (text and voice) and can ask "मेरा दावा कहाँ है?", "क्यों reject हुआ?", "क्या छूटा?". The flow is **off by default** (`ASHA_PHOTO_CLAIMS_ENABLED=0`), writes no payment, and all of it is fail-closed. Design: [`.kiro/specs/asha-photo-claims/design.md`](.kiro/specs/asha-photo-claims/design.md). Audit and status: [`docs/PHOTO_CLAIMS_AS_IS_HI.md`](docs/PHOTO_CLAIMS_AS_IS_HI.md). Demo steps: [`DEMO_WALKTHROUGH_HI.md`](DEMO_WALKTHROUGH_HI.md) part 5. The new code is in `asha_shahayak/claims_intake/` and is self-contained, so it can be merged by hand with unpushed work from another checkout.
+
+### Limits, stated plainly
+
+- **No test with a real WhatsApp number or a real ASHA.** The WhatsApp photo path is tested only with mocked Meta calls.
+- **Handwriting OCR accuracy is untested.** That is why both the ASHA's confirmation and the MOIC's review exist. The form columns come from the requirement document, not from a real form photo.
+- **Real rates are not verified.** The demo rates (A5 = 100, A12 = 200, A40 = 50 rupees per unit) are fictional and work only with `ASHA_DEMO_MODE=1`. Without a verified rate no claim is created. The drafted rate card file (`rate-card-draft`) is not read by the claim engines yet.
+- **Gemini is an optional backup, off by default** (`ASHA_DOC_READER=sarvam` is the default).
+- **Mock-tested only, never run live:** Sarvam Document AI (`doc_ai`), Gemini, live WhatsApp sending, and Sarvam text-to-speech (including the slower pace setting).
+- On WhatsApp, a stage notice reaches the ASHA after her next message, because Meta allows free text only inside a 24-hour window and only a phone hash is stored. Consent plus a Meta template message for a closed window is not built. In the demo bot notices appear in the chat directly.
+- Photos are removed after `ASHA_PHOTO_RETENTION_DAYS` (default 90); the MOIC review needs the photo inside that window.
+- Not mutation-tested: the WhatsApp path, review screen, CSV v2 and rate card CLI. The engine and service have 26 mutants, all caught.
+- Tests: SQLite 934 passed, 322 skipped. PostgreSQL: 1254 passed, 2 skipped.
+
+### Render pre-deploy checklist
+
+1. Keep `ASHA_PHOTO_CLAIMS_ENABLED=0` until every item below is done. Never set `ASHA_DEMO_MODE=1` on a real deployment (it switches on fictional rates).
+2. Set `ASHA_AUTH_SECRET_KEY`, `ASHA_SESSION_SALT`, `ASHA_INTEGRATION_ENCRYPTION_KEYS` (Fernet) and `ASHA_INTEGRATION_HASH_KEY`. Photos are encrypted with the first, and beneficiary references use the hash key. Keep the keys: losing the encryption keys makes stored photos unreadable.
+3. Run the migrations up to 0010 (head): `python -m asha_shahayak.cli migrate`. Set `ASHA_AUTO_MIGRATE=false` on several replicas and run it as a release step.
+4. Attach a **persistent disk** and point `ASHA_DATABASE_PATH` at it. The SQLite file holds the chatbot tables, the notice outbox and the stored photos. Render's default disk is wiped on every deploy. Without `ASHA_DATABASE_URL` the platform tables use the same file.
+5. Set `ASHA_SARVAM_API_KEY`, and `ASHA_DOC_READER=sarvam`. Set `ASHA_META_*` and `WA_REPLY=1` only when WhatsApp is ready.
+6. Know that without `ASHA_DEMO_MODE=1` every form line is INCOMPLETE today: verified rates cannot reach the claim engines yet (the `rate-card-verify` file is not read by them). A real launch needs that wiring first.
+7. Run one real-photo test with a test number, then switch the flag to `1`.
+
 ## Configuration
 
 Set these as environment variables only. Never commit them. See `.env.example`.
@@ -190,7 +216,16 @@ Set these as environment variables only. Never commit them. See `.env.example`.
 | `ASHA_INTEGRATION_ENCRYPTION_KEYS`, `ASHA_INTEGRATION_HASH_KEY` | V3 integration layer: Fernet key list for stored credentials and payloads, and the keyed-hash secret for identifiers. Without a key the layer refuses to store secrets |
 | `ASHA_INTEGRATION_PAYLOAD_RETENTION_DAYS`, `ASHA_INTEGRATION_RATE_LIMIT_PER_MINUTE` | Raw integration payload retention (90 days) and the in-process rate limit on the webhook, import and console endpoints (120 per minute, `0` = off; single process only) |
 | `ASHA_SESSION_SALT` | Salt for hashing phone numbers and session memory. **Without it WhatsApp registration, and therefore any record lookup, is off** |
-| `ASHA_SARVAM_API_KEY` | Speech-to-text and text-to-speech (optional) |
+| `ASHA_SARVAM_API_KEY` | Speech-to-text, text-to-speech and Document AI for photo claims (optional) |
+| `ASHA_PHOTO_CLAIMS_ENABLED` | Photo claims on (`1`) or off (`0`, default). Off: an image gets one polite message and nothing is stored |
+| `ASHA_DEMO_MODE` | `1` enables the fictional demo rates and the offline demo reader. Never on a real deployment. Different from `ASHA_DEMO_ENABLED` (the `/chat` page) |
+| `ASHA_DOC_READER` | `sarvam` (default, Document AI, needs `ASHA_SARVAM_API_KEY`), `gemini` (optional backup) or `mock` |
+| `ASHA_GEMINI_API_KEY`, `ASHA_GEMINI_MODEL` | Only for `ASHA_DOC_READER=gemini` (default model `gemini-2.0-flash`) |
+| `ASHA_PHOTO_MAX_BYTES`, `ASHA_PHOTO_MIN_CONFIDENCE` | Photo size limit (5 MiB) and the confidence below which a read is flagged for review (0.8) |
+| `ASHA_PHOTO_RETENTION_DAYS` | Days before stored photos are removed (90) |
+| `ASHA_PHOTO_CONFIRM_WINDOW_HOURS` | How long her yes or no still counts for a photo (24) |
+| `ASHA_DOC_AI_TIMEOUT_SECONDS`, `ASHA_DOC_AI_POLL_SECONDS` | Document AI job timeout (90) and poll interval (3) |
+| `ASHA_TTS_PACE` | Speaking pace of voice replies, 0.5 to 2.0 (default 0.9). Applies to all voice replies |
 | `ASHA_META_VERIFY_TOKEN`, `ASHA_META_ACCESS_TOKEN`, `ASHA_META_PHONE_NUMBER_ID`, `ASHA_META_APP_SECRET` | WhatsApp Cloud API webhook (optional) |
 | `WA_REPLY=1` | Enables outgoing WhatsApp replies |
 | `ASHA_REGISTRY_CSV_PATH`, `ASHA_STATUS_CSV_PATH` | Default CSV paths |
