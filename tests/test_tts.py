@@ -55,3 +55,15 @@ async def test_synthesize_hindi_failure_returns_none(monkeypatch):
     monkeypatch.setattr("asha_shahayak.tts.httpx.AsyncClient", lambda timeout: Client())
 
     assert await synthesize_hindi("भुगतान की जानकारी") is None
+
+
+def test_pace_defaults_slow_and_ignores_out_of_range(monkeypatch):
+    from asha_shahayak import tts
+    monkeypatch.delenv("ASHA_TTS_PACE", raising=False)
+    assert tts.tts_pace() == 0.9
+    assert all(p["pace"] == 0.9 for p in tts._payloads("नमस्ते", "bulbul:v3", "ritu"))
+    monkeypatch.setenv("ASHA_TTS_PACE", "0.75")
+    assert tts.tts_pace() == 0.75
+    for bad in ("5", "0.1", "fast"):
+        monkeypatch.setenv("ASHA_TTS_PACE", bad)
+        assert tts.tts_pace() == 0.9

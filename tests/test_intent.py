@@ -57,3 +57,14 @@ def test_payment_statement_does_not_capture_stage_or_status_questions():
     assert classify_intent("पिछले महीने का पैसा किस स्टेज पर है") == "payment_stage"
     assert classify_intent("पैसा कब आएगा") == "payment_status"
     assert "सत्यापित" in intent_reply("payment_statement")
+
+
+def test_claim_questions_are_a_separate_classifier_and_leave_the_old_one_alone():
+    from asha_shahayak.intent import classify_claim_intent, classify_intent
+    assert classify_claim_intent("मेरा दावा कहाँ है?") == "claim_where"
+    assert classify_claim_intent("mera claim kahan hai") == "claim_where"
+    assert classify_claim_intent("क्यों reject हुआ?") == "claim_why"
+    assert classify_claim_intent("क्या छूटा") == "claim_missing"
+    assert classify_claim_intent("पैसा कब आएगा") is None
+    assert classify_claim_intent("नमस्ते") is None
+    assert classify_intent("क्यों reject हुआ?") == "unknown"  # unchanged

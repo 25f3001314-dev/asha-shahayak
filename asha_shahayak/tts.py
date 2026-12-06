@@ -16,22 +16,42 @@ DEFAULT_MODEL = "bulbul:v3"
 # is rejected by bulbul:v3, which made every voice reply fail silently.
 DEFAULT_SPEAKERS = {"bulbul:v2": "anushka", "bulbul:v3": "ritu"}
 FALLBACK_SPEAKER = "ritu"
+# Checked against docs.sarvam.ai (text-to-speech/convert): bulbul:v3 is the API default model and
+# "ritu" is one of its Hindi-capable speakers; pace runs 0.5 to 2.0 (1.0 normal). Official-form
+# messages are read a little slower than normal for listeners who are not used to a bot voice.
+# bulbul:v4-flash exists too but needs persona speaker ids; set ASHA_TTS_MODEL and
+# ASHA_TTS_SPEAKER together to try it. Not live-tested here (mock-tested only).
+DEFAULT_PACE = 0.9
+MIN_PACE, MAX_PACE = 0.5, 2.0
 MAX_CHARS = 2400  # bulbul:v3 accepts at most 2500 characters per request
 _preferred_schema = 0  # remembers which request shape Sarvam accepted last
 
 
+def tts_pace() -> float:
+    """The speaking pace: ASHA_TTS_PACE if it is a number in Sarvam's range, else the default."""
+    raw = os.environ.get("ASHA_TTS_PACE", "").strip()
+    try:
+        value = float(raw) if raw else DEFAULT_PACE
+    except ValueError:
+        return DEFAULT_PACE
+    return value if MIN_PACE <= value <= MAX_PACE else DEFAULT_PACE
+
+
 def _payloads(text: str, model: str, speaker: str) -> list[dict]:
+    pace = tts_pace()
     legacy = {
         "inputs": [text],
         "target_language_code": "hi-IN",
         "speaker": speaker,
         "model": model,
+        "pace": pace,
     }
     current = {
         "text": text,
         "language_code": "hi-IN",
         "speaker": speaker,
         "model": model,
+        "pace": pace,
     }
     return [legacy, current]
 
