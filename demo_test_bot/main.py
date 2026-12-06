@@ -653,6 +653,14 @@ async def photo_message(request: Request, principal: Principal = _chat_user) -> 
     session_id = _scoped_session(principal, session_id_from(request))
     receipt_id, _dup = save_demo_message({"type": "image", "content_type": mime})
     replies: list[str] = []
+    if settings.demo_open_chat:
+        # Open demo: the ASHA ID typed earlier in this chat is all the "login" there is.
+        chosen = get_selected_asha_id(session_id)
+        registry = AshaRegistry(settings.database_path, settings.session_salt)
+        if chosen is None or registry.resolve_sender(f"demo-{session_id}") is None:
+            if chosen is None or not registry.bind_open_demo_chat(chosen, f"demo-{session_id}"):
+                return {"ok": True, "kind": "photo", "receipt_id": receipt_id,
+                        "replies": ["पहले अपनी ASHA ID लिखकर भेजें, जैसे ASHA-106। फिर फ़ोटो भेजें।"]}
 
     async def collect(text: str) -> None:
         replies.append(text)

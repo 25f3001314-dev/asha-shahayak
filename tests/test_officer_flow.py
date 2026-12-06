@@ -184,3 +184,14 @@ async def test_naming_an_asha_in_the_open_demo_chat_links_the_chat_for_photos(cl
     sender = "demo-" + _scoped_session(demo_main.Principal(
         username="demo-guest", role=Role.ASHA, auth_method="demo_guest", permissions=frozenset()), "session-one")
     assert registry.resolve_sender(sender) == "ASHA-101"
+
+
+async def test_photo_in_open_demo_chat_asks_for_the_id_first_not_for_verification(client, settings, monkeypatch):
+    import demo_test_bot.main as demo_main
+
+    monkeypatch.setattr(demo_main, "settings", settings)
+    settings.demo_enabled = True
+    settings.demo_open_chat = True
+    settings.session_salt = SALT
+    r = await client.post("/api/photo", content=b"\xff\xd8\xff" + b"0" * 64, headers={"x-session-id": "session-three"})
+    assert "ASHA ID" in r.json()["replies"][0] and "सत्यापित" not in r.json()["replies"][0]
