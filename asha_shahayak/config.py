@@ -138,6 +138,15 @@ class Settings(BaseSettings):
     )
 
 
+def check_demo_mode_safe(settings: Settings) -> None:
+    """Refuse to start with the scripted reader and invented demo rates next to real Meta credentials."""
+    if settings.demo_mode and settings.photo_claims_enabled and (
+            settings.meta_access_token.strip() or settings.meta_phone_number_id.strip()):
+        raise RuntimeError(
+            "ASHA_DEMO_MODE=1 with ASHA_PHOTO_CLAIMS_ENABLED=1 and real WhatsApp (Meta) credentials is refused: "
+            "demo mode invents rates and forms. Unset one of them.")
+
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()

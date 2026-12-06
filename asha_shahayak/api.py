@@ -16,7 +16,7 @@ from demo_test_bot.main import router as demo_router
 from .auth.routes import router as auth_router
 from .auth.service import AuthService
 from .auth.tokens import auth_is_configured
-from .config import Settings, get_settings
+from .config import Settings, check_demo_mode_safe, get_settings
 from .demo_login import log_demo_login_status
 from .connectors.routes import router as payments_router
 from .government_integration.routes import router as integration_router
@@ -106,6 +106,7 @@ def _prepare_platform(settings: Settings) -> None:
 async def lifespan(_: FastAPI):
     get_settings.cache_clear()
     settings = get_settings()
+    check_demo_mode_safe(settings)
     if Path(settings.registry_csv_path).exists() and Path(settings.status_csv_path).exists():
         handler = CsvDataHandler(settings.registry_csv_path, settings.status_csv_path)
         handler.load()

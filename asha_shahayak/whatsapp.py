@@ -500,8 +500,11 @@ def bound_asha_id(settings: Settings, sender: str) -> str | None:
     return AshaRegistry(settings.database_path, settings.session_salt).resolve_sender(sender)
 
 
+PHOTO_TRY_AGAIN = "आपका जवाब दर्ज नहीं हो पाया, कुछ भी रिकॉर्ड नहीं हुआ। कृपया थोड़ी देर बाद दोबारा लिखें।"
+
+
 def photo_text_reply(
-    text: str, settings: Settings, *, channel: str, message_id: str, asha_id: str | None
+    text: str, settings: Settings, *, channel: str, message_id: str, asha_id: str | None, sender: str = ""
 ) -> str | None:
     """A reply about a photo claim, or None when this text is not about one (the normal text
     flow then answers). Handles the ASHA's yes or no to a form that was read, and her questions
@@ -512,6 +515,7 @@ def photo_text_reply(
     from .claims_intake.store import awaiting_submission
     from .db.engine import session_scope
     from .government_integration.dashboards.worker_access import worker_for_registered_asha_id
+    waiting = False
     try:
         service = photo_service(settings)
         with session_scope(settings) as db:
@@ -519,8 +523,13 @@ def photo_text_reply(
             if worker is None:
                 return None
             value = confirmation_value(text)
+            if value is not None and sender and settings.session_salt and ComplaintStore(
+                    settings.database_path).latest_pending_for_sender(
+                        sender_hash(sender, settings.session_salt)) is not None:
+                return None  # a complaint draft is waiting for this yes or no: it was asked more recently
             if value is not None and awaiting_submission(
                     db, worker.id, service._now(), settings.photo_confirm_window_hours) is not None:
+                waiting = True
                 db.commit()
                 return service.answer(db, channel=channel, message_id=message_id,
                                       bound_asha_id=asha_id, yes=value).reply
@@ -530,7 +539,8 @@ def photo_text_reply(
             return chat.claim_question_reply(settings, db, worker, intent)
     except Exception as error:
         logger.warning("photo claim reply failed: %s", type(error).__name__)
-        return None
+        # A yes meant for the form must not fall into the complaint flow: say nothing was recorded.
+        return PHOTO_TRY_AGAIN if waiting else None
 
 
 async def _handle_photo_message(message: dict[str, Any], settings: Settings, media_client: MediaClient,
@@ -622,7 +632,7 @@ async def _process_message(
         try:
             photo_reply = photo_text_reply(
                 text, settings, channel="whatsapp", message_id=message_id,
-                asha_id=bound_asha_id(settings, to) if settings.photo_claims_enabled else None)
+                asha_id=bound_asha_id(settings, to) if settings.photo_claims_enabled else None, sender=to)
             if photo_reply is not None:
                 reply, facts = photo_reply, FactSet()
             else:
@@ -647,7 +657,7 @@ async def _process_message(
                 raise ValueError("empty transcript")
             photo_reply = photo_text_reply(
                 text, settings, channel="whatsapp", message_id=message_id,
-                asha_id=bound_asha_id(settings, to) if settings.photo_claims_enabled else None)
+                asha_id=bound_asha_id(settings, to) if settings.photo_claims_enabled else None, sender=to)
             if photo_reply is not None:
                 voice_reply, facts = photo_reply, FactSet()
             else:

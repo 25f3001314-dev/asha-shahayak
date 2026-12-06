@@ -110,8 +110,9 @@ def intake_principal(db: Session, worker: Worker, channel: str) -> Principal:
 # --- rate rows the claim items point at -------------------------------------------------------
 def _ensure_rate_rows(db: Session, rates: RateCard, serials: set[str], approver: User, now: datetime):
     """The head and rate version for each serial. Demo rates are stored as SAMPLE_ONLY rows, so
-    every reader of the claim sees they are not official. A stored rate that differs from the
-    active card is a refusal, not an edit (rate versions are immutable)."""
+    every reader of the claim sees they are not official (the approver is the inactive service
+    account, which records who wrote the row, not an approval). A changed demo rate retires the old
+    demo row and adds a new version. A differing OFFICIAL rate is a refusal (rate versions are immutable)."""
     found: dict[str, tuple[IncentiveHead, RateCardVersion]] = {}
     for serial in sorted(serials):
         entry = rates.get(serial)
@@ -127,6 +128,13 @@ def _ensure_rate_rows(db: Session, rates: RateCard, serials: set[str], approver:
         rate = db.scalar(sa.select(RateCardVersion).where(
             RateCardVersion.incentive_head_id == head.id, RateCardVersion.status == ConfigStatus.ACTIVE.value,
         ).order_by(RateCardVersion.version_no.desc()).limit(1))
+        if rate is not None and rate.source_type == RateSource.SAMPLE_ONLY.value \
+                and rate.rate_amount_paise != entry.rate_paise:
+            # A changed demo rate supersedes the old demo row (retired, never edited). Earlier
+            # claims keep pointing at the version they were priced with.
+            rate.status = ConfigStatus.RETIRED.value
+            db.flush()
+            rate = None
         if rate is None:
             number = (db.scalar(sa.select(sa.func.max(RateCardVersion.version_no)).where(
                 RateCardVersion.incentive_head_id == head.id)) or 0) + 1
@@ -372,11 +380,19 @@ class PhotoClaimService:
 
     def _fail(self, db: Session, submission_id, message_id: str, status: PhotoSubmissionStatus, reply: str) -> IntakeOutcome:
         db.rollback()
-        submission = db.get(PhotoClaimSubmission, submission_id)
-        if submission is not None:
-            submission.status = status.value
-            submission.confirm_message_id = message_id
-            db.commit()
+        # Compare-and-set: only a submission still waiting can be moved. A concurrent yes that
+        # already CONFIRMED it must not be overwritten by this (losing) attempt.
+        moved = db.execute(sa.update(PhotoClaimSubmission).where(
+            PhotoClaimSubmission.id == submission_id,
+            PhotoClaimSubmission.status == PhotoSubmissionStatus.AWAITING_CONFIRMATION.value,
+        ).values(status=status.value, confirm_message_id=message_id)).rowcount
+        db.commit()
+        if not moved:
+            current = db.get(PhotoClaimSubmission, submission_id)
+            if current is not None:
+                db.refresh(current)
+                if current.status == PhotoSubmissionStatus.CONFIRMED.value:
+                    return self._replay_answer(current)  # the other yes won: tell her the truth
         return IntakeOutcome(status.value, reply, submission_id)
 
     def _confirm(self, db: Session, channel: str, worker: Worker, pending: PhotoClaimSubmission,

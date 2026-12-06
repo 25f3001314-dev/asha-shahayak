@@ -339,7 +339,8 @@ def bot_response(
         photo_reply = None
         if selected and settings.photo_claims_enabled:
             photo_reply = whatsapp.photo_text_reply(
-                text, settings, channel="demo-bot", message_id=f"demo-{uuid4().hex}", asha_id=selected)
+                text, settings, channel="demo-bot", message_id=f"demo-{uuid4().hex}", asha_id=selected,
+                sender=sender)
         if photo_reply is not None:
             reply, facts = photo_reply, FactSet()
         elif selected and is_payment_query(text):

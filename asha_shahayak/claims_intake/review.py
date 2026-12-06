@@ -13,8 +13,10 @@ from sqlalchemy.orm import Session
 
 from ..auth.principal import Principal
 from ..claims_service.service import _reaches_worker, claim_view
+from ..government_integration.access import StateScope
+from ..government_integration.dashboards.common import ScopeError, worker_filters
 from ..config import Settings
-from ..db.enums import ClaimStatus
+from ..db.enums import ClaimStatus, Role
 from ..db.models import Claim, ClaimItem, PhotoClaimSubmission, Worker
 from .store import load_result
 from .validation import make_issue
@@ -40,19 +42,33 @@ def submission_for(db: Session, claim: Claim) -> PhotoClaimSubmission | None:
 
 
 def pending_for_moic(db: Session, principal: Principal) -> list[dict]:
-    """Claims waiting for the MOIC that this officer reaches, oldest first."""
+    """Claims waiting for the MOIC that this officer reaches, oldest first.
+
+    Scope is part of the query (the same conditions `_reaches_worker` applies to an officer) and
+    the cap is a SQL limit, so a page load reads at most MAX_LIST rows and one submission query."""
+    if principal.role is Role.ASHA:
+        return []
+    scope = StateScope.for_principal(principal)
+    if not scope.all_states and not scope.state_code:
+        return []
+    try:
+        conditions = worker_filters(principal, scope)
+    except ScopeError:
+        return []
     rows = db.execute(sa.select(Claim, Worker).join(Worker, Worker.id == Claim.worker_id).where(
-        Claim.status == ClaimStatus.BCPM_VERIFIED.value).order_by(Claim.status_changed_at, Claim.claim_number)).all()
+        Claim.status == ClaimStatus.BCPM_VERIFIED.value, *conditions
+    ).order_by(Claim.status_changed_at, Claim.claim_number).limit(MAX_LIST)).all()
+    latest: dict = {}
+    if rows:
+        for sub in db.scalars(sa.select(PhotoClaimSubmission).where(
+                PhotoClaimSubmission.claim_id.in_([c.id for c, _ in rows])).order_by(PhotoClaimSubmission.created_at)):
+            latest[sub.claim_id] = sub  # the newest wins
     result = []
     for claim, worker in rows:
-        if not _reaches_worker(db, principal, worker):
-            continue
-        sub = submission_for(db, claim)
+        sub = latest.get(claim.id)
         result.append({"claim_id": str(claim.id), "claim_number": claim.claim_number, "asha_id": worker.asha_id,
                        "period": f"{claim.period_year}-{claim.period_month:02d}", "has_photo": sub is not None,
                        "demo": sub is not None and sub.rate_basis == "demo"})
-        if len(result) >= MAX_LIST:
-            break
     return result
 
 
