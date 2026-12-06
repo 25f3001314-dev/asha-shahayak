@@ -9,29 +9,22 @@
 - **"डेमो डेटा" का छोटा निशान** हर उदाहरण पर दिखता है। इसका मतलब है: "यह डेमो है, उदाहरण के लिए बनाया गया।" यह असली सरकारी रिकॉर्ड नहीं है, इसलिए इसे कभी "भुगतान हो गया" की पुष्टि नहीं माना जाता। जहाँ असली जानकारी नहीं होती, वहाँ सिस्टम अंदाज़ा नहीं लगाता, साफ़ लिखता है "UNKNOWN (अज्ञात)"।
 - आशा को सिर्फ़ **अपना** हिसाब दिखता है, किसी और का नहीं। इसके लिए आशा का नंबर पहले उसके आशा ID से जुड़ा होना चाहिए।
 
-## भाग 1: तैयारी (एक बार, तकनीकी साथी के लिए)
+## भाग 1: चालू करना (एक कमांड)
 
-प्रोजेक्ट वाले फ़ोल्डर में टर्मिनल खोलें। README.md में बताए अनुसार पैकेज इंस्टॉल हो चुके हों। फिर ये कमांड एक-एक करके चलाएँ:
-
-```bash
-mkdir -p demo_run
-export ASHA_DATABASE_PATH="$PWD/demo_run/app.sqlite3"
-export ASHA_AUTH_SECRET_KEY="demo-signing-key-0123456789abcdef0123"
-export ASHA_COOKIE_SECURE=false
-export ASHA_SESSION_SALT="demo-salt"
-export ASHA_INTEGRATION_HASH_KEY="demo-hash-key"
-export ASHA_INTEGRATION_ENCRYPTION_KEYS="$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
-export ASHA_NEW_USER_PASSWORD="demo-password-12345"
-```
-
-अब डेटाबेस बनाएँ और पाँच उदाहरण आशा कार्यकर्ताओं की कहानी भरें:
+प्रोजेक्ट वाले फ़ोल्डर में टर्मिनल खोलें (README.md के अनुसार पैकेज इंस्टॉल हों)। फिर सिर्फ़ यह एक कमांड चलाएँ:
 
 ```bash
-python -m asha_shahayak.cli migrate
-python -m asha_shahayak.cli demo-story
+bash scripts/run_demo.sh
 ```
 
-`demo-story` पाँच उदाहरण आशाएँ (DEMO-ASHA-001 से DEMO-ASHA-005) बनाता है:
+यह अपने-आप: `demo_run` फ़ोल्डर बनाता है, पहली बार में गुप्त कुंजियाँ और पासवर्ड रैंडम बनाकर `demo_run/.env.demo` में रखता है (git में नहीं जाती), डेटाबेस बनाता है, पाँच उदाहरण आशाएँ (DEMO-ASHA-001 से 005) भरता है, डेमो लॉगिन (`demo-moic`, `demo-bcpm`, `demo-asha1`) बनाता है, टेस्ट फ़ोन नंबर जोड़ता है और वेबसाइट चालू करता है। टर्मिनल में पता, यूज़रनेम और पासवर्ड छप जाता है।
+
+- **नया टर्मिनल या दोबारा चालू करना:** वही कमांड फिर चलाएँ। सेटिंग `demo_run/.env.demo` से वापस आ जाती हैं, कुछ दोबारा `export` नहीं करना।
+- **नया कोड `git pull` करने के बाद:** पुराना सर्वर रोकें (Ctrl+C) और कमांड फिर चलाएँ, वरना पुराना पेज दिखेगा।
+- **GitHub Codespaces:** पोर्ट 8000 का फ़ॉरवर्ड किया हुआ पता खोलें और `/dashboard/login` जोड़ें।
+- साइन-इन पेज पर यूज़रनेम और पासवर्ड पहले से भरे होते हैं (सिर्फ़ डेमो में)। बस **Sign in** दबाएँ।
+
+पाँच उदाहरण आशाओं की कहानी:
 
 | आशा ID | कहानी |
 |---|---|
@@ -41,29 +34,20 @@ python -m asha_shahayak.cli demo-story
 | DEMO-ASHA-004 | PFMS ने स्वीकार किया, बैंक का जवाब नहीं आया |
 | DEMO-ASHA-005 | MOIC ने अस्वीकार किया |
 
-WhatsApp वाला हिस्सा असली Meta (WhatsApp) से जुड़े बिना चल सके, इसलिए एक डेमो-कमांड है जो उदाहरण आशा को एक टेस्ट फ़ोन नंबर से जोड़ती है (सिर्फ़ DEMO-ASHA-... वाले ID के लिए चलती है। नंबर सिर्फ़ गुप्त हैश के रूप में रखा जाता है):
+टेस्ट फ़ोन नंबर: DEMO-ASHA-001 के लिए `919800000001`, ..., DEMO-ASHA-005 के लिए `919800000005` (नीचे `demo-ask --phone` में यही नंबर लगता है)। वेबसाइट का नाम "MOIC Portal" है; असली UP ASHA Incentive Application में दावे की प्रविष्टि BCPM/BPM करते हैं और MOIC मंज़ूरी देते हैं। यह ऐप दोनों भूमिकाओं को पोर्टल इस्तेमाल करने देता है, पर दावे में प्रविष्टि और मंज़ूरी अलग-अलग व्यक्ति ही करते हैं।
+
+### अगर स्क्रिप्ट नहीं चला सकते (हाथ से)
+
+एक ही टर्मिनल में, एक के बाद एक। टर्मिनल बदलते ही ये सेटिंग खो जाती हैं, इसीलिए ऊपर वाली कमांड बेहतर है:
 
 ```bash
-python -m asha_shahayak.cli demo-register --asha-id DEMO-ASHA-001 --phone 919800000001
-python -m asha_shahayak.cli demo-register --asha-id DEMO-ASHA-002 --phone 919800000002
-python -m asha_shahayak.cli demo-register --asha-id DEMO-ASHA-003 --phone 919800000003
-python -m asha_shahayak.cli demo-register --asha-id DEMO-ASHA-004 --phone 919800000004
-python -m asha_shahayak.cli demo-register --asha-id DEMO-ASHA-005 --phone 919800000005
-```
-
-वेबसाइट देखने के लिए लॉगिन बनाएँ (MOIC पोर्टल के लिए MOIC और BCPM, और एक आशा). यहाँ वेबसाइट का नाम "MOIC Portal" है; असली UP ASHA Incentive Application में दावे की प्रविष्टि BCPM/BPM करते हैं और MOIC मंज़ूरी देते हैं। यह ऐप दोनों भूमिकाओं को पोर्टल इस्तेमाल करने देता है, पर दावे में प्रविष्टि और मंज़ूरी अलग-अलग व्यक्ति ही करते हैं:
-
-```bash
-python -m asha_shahayak.cli create-user --username demo-moic --role moic --state ZZ --district DEMO-D1 --block DEMO-B1 --display-name "Demo MOIC"
-python -m asha_shahayak.cli create-user --username demo-bcpm --role bcpm --state ZZ --district DEMO-D1 --block DEMO-B1 --display-name "Demo BCPM"
-python -m asha_shahayak.cli create-user --username demo-asha1 --role asha --state ZZ --asha-id DEMO-ASHA-001
-```
-
-अंत में वेबसाइट चालू करें (यह खुला रहने दें):
-
-```bash
+python -m asha_shahayak.cli demo-up --prepare-only
+set -a; . demo_run/.env.demo; set +a
+export ASHA_DATABASE_PATH="$PWD/demo_run/app.sqlite3" ASHA_COOKIE_SECURE=false ASHA_DEMO_ENABLED=true
 python -m uvicorn asha_shahayak.api:app
 ```
+
+पूरी तरह हाथ से बनाना हो तो `migrate`, `demo-story`, `create-user` और `demo-register` कमांड अलग-अलग भी हैं (`python -m asha_shahayak.cli --help`)। उनके लिए `ASHA_AUTH_SECRET_KEY`, `ASHA_SESSION_SALT`, `ASHA_INTEGRATION_HASH_KEY`, `ASHA_INTEGRATION_ENCRYPTION_KEYS` और `ASHA_NEW_USER_PASSWORD` सेट होने चाहिए।
 
 ## भाग 2: WhatsApp पर आशा को क्या दिखता है
 
@@ -187,4 +171,4 @@ curl -s -X POST http://127.0.0.1:8000/dashboard/notices/csv/preview -H "Authoriz
 
 ## सफ़ाई
 
-डेमो ख़त्म होने पर वेबसाइट रोकें (Ctrl+C) और `demo_run` फ़ोल्डर हटा दें। इसमें सिर्फ़ डेमो डेटा है।
+डेमो ख़त्म होने पर वेबसाइट रोकें (Ctrl+C) और `demo_run` फ़ोल्डर हटा दें। इसमें सिर्फ़ डेमो डेटा और डेमो कुंजियाँ हैं।

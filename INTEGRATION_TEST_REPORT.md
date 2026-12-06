@@ -130,7 +130,7 @@ A caught mutant shows a test notices the change. It does not prove the tests are
 ## Smoke test
 
 `/projects/sandbox/.pgtest/smoke.sh` boots uvicorn and probes it with curl. It now includes the V3
-routes: anonymous console access (401), admin console and connector list (200), block officer on the
+routes: anonymous console access (401), admin console and connector list (200), MOIC officer on the
 console (403), an unsigned and a badly signed webhook (401 each), a burst of webhook calls that reaches
 429 under a limit of 6 a minute, and `/openapi.json` (200). All probes gave the expected codes. The
 script is outside the repository.

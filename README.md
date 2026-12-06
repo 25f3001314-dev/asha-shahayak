@@ -18,6 +18,16 @@ Built for the Hack for Social Cause hackathon (Healthcare & Wellbeing). Team Ary
 
 ## Try it in 2 minutes
 
+**Fastest: one command.**
+
+```bash
+bash scripts/run_demo.sh
+```
+
+It creates `demo_run/`, generates random demo secrets once (kept in `demo_run/.env.demo`, git-ignored, reused on every restart, so a new terminal never loses them), migrates, loads the demo story (state `ZZ`), creates `demo-moic`, `demo-bcpm` and `demo-asha1`, and starts the server on `0.0.0.0:8000` (Codespaces port forwarding works). It prints the login address, username and password; the sign-in form is pre-filled, so you only press **Sign in**. Run it again any time: it is idempotent. It uses `demo_run/app.sqlite3` and ignores `ASHA_DATABASE_URL`; only an explicit `ASHA_DATABASE_PATH` points it elsewhere. After pulling new code, stop the server (Ctrl+C) and run it again, or the old page stays.
+
+The manual route (your own accounts):
+
 Sign-in is required: the dashboard and the chat both show real payment records, so neither is open to anonymous visitors. The chat is also **off unless `ASHA_DEMO_ENABLED=true`**.
 
 1. Start the server with the settings in [Run locally](#run-locally) and create a MOIC Portal account (`python -m asha_shahayak.cli create-user --username officer --role moic`; `--role bcpm` also works).
@@ -61,7 +71,7 @@ asha_id,phone_number
 ASHA-101,9876501001
 ```
 
-Working status CSV, with this exact header:
+Working status CSV, with this exact header (the page also shows it under **CSV format**):
 
 ```csv
 asha_id,month,head,claimed_amount,approved_amount,stage,stage_date
@@ -70,10 +80,27 @@ ASHA-101,january,vaccination,300,300,paid,2026-01-28
 
 - `month` is an English month name; amounts are whole numbers; `stage_date` is `YYYY-MM-DD` and may be empty.
 - `stage` is one of `anm_pending`, `moic_pending`, `bam_pending`, `paid` (ANM voucher pending, MOIC approval pending, BAM payment pending, payment complete).
+- A third accepted format follows the paper voucher: see [Voucher CSV](#voucher-csv).
 - The two files are validated together. A successful upload replaces the previous data. An invalid file leaves the existing data unchanged.
 - Sign in at `/dashboard/login` with your own account. The session is an HttpOnly, SameSite=Strict cookie and every change needs a CSRF token that the page supplies; no secret appears in a URL or in the page.
 - The shared `ASHA_OFFICER_TOKEN` still works for scripts, but **only as an `x-officer-token` header** (a `?token=` in the URL is refused). It identifies no person, so prefer user accounts and set `ASHA_LEGACY_OFFICER_TOKEN_ENABLED=false` once you have them.
 - Every upload, reset and complaint-reason change is written to an audit trail with who did it.
+
+### Voucher CSV
+
+The status file may instead use the voucher header (detected by its exact header; the two formats above are unchanged). One row is one printed voucher line of one ASHA for one month:
+
+```csv
+asha_id,month,voucher_line,activity,count,rate_rupees,amount_rupees,stage,stage_date
+EXAMPLE-W1,march,1,EXAMPLE ONLY (fictional) home visit,4,11,44,anm_pending,2026-03-20
+```
+
+- `voucher_line` is the printed line number, `activity` the printed text (Hindi allowed), `count` how many times the work was done (whole number, at least 1), `rate_rupees` the per-unit rate **printed on that voucher line, typed by whoever fills the CSV** (whole rupees, at least 1).
+- `amount_rupees` may be empty (it is computed as `count x rate_rupees`). If given it must equal that product, otherwise the whole file is rejected with the row number.
+- `stage` is `anm_pending`, `moic_pending` or `bam_pending`. `paid` is **not** accepted: a voucher records a claim, not a payment. `stage_date` is `YYYY-MM-DD` or empty. The same `voucher_line` cannot repeat for one ASHA and month.
+- **The amount is what the voucher claims.** It is not approved or paid. Replies, notices and statements say "वाउचर पर दावा ... मंज़ूर या भुगतान की गई नहीं, रेट वाउचर से लिया गया, प्लेटफ़ॉर्म ने जाँचा नहीं"; the portal shows "voucher claim, rate R x N, not verified" and no approved amount. This repository does not contain the official activity or rate schedule, and nothing here claims to be official.
+- Storage: rows go into the same `officer_status` table (`head` = the printed activity, `claimed_amount` = count x rate). `approved_amount` is stored as 0, because the column is NOT NULL in existing databases, and is always read back as empty for voucher rows. Four nullable columns (`source`, `voucher_line`, `unit_count`, `rate_rupees`) are added by the store's own constructor when missing, the same way earlier columns were. There is no Alembic migration and no data is rewritten, so older rows and databases keep working. The platform tables, claim service and ledger are untouched, and nothing is marked paid.
+- Samples (fictional lines and rates, labelled as such): [`docs/samples/voucher_example.csv`](docs/samples/voucher_example.csv) and the blank [`docs/samples/voucher_template.csv`](docs/samples/voucher_template.csv).
 
 ## Run locally
 
@@ -152,6 +179,7 @@ Set these as environment variables only. Never commit them. See `.env.example`.
 | `ASHA_AUTH_SECRET_KEY` | **Required for sign-in.** At least 32 characters; signs access tokens and CSRF tokens. Without it every login answers 503 |
 | `ASHA_COOKIE_SECURE` | Dashboard cookie is `Secure` (default `true`). Set `false` only for plain-http local runs |
 | `ASHA_DEMO_ENABLED` | Turns on `/chat`, `/api/text`, `/api/voice`, `/api/health` (default `false`) |
+| `ASHA_DEMO_LOGIN_USERNAME`, `ASHA_DEMO_LOGIN_PASSWORD` | Demo only (set by `scripts/run_demo.sh`). Pre-fills the sign-in form, and only when `ASHA_DEMO_ENABLED=true` and the named user is an active account in the demo state `ZZ`. Otherwise ignored, with a startup warning saying why. Never set these on a real deployment |
 | `ASHA_DATABASE_URL` | PostgreSQL (or other SQLAlchemy URL) for the platform tables. Empty = the SQLite file below |
 | `ASHA_DATABASE_PATH` | SQLite file for the chatbot's tables (and the platform tables when no URL is set) |
 | `ASHA_AUTO_MIGRATE` | Apply migrations on start (default `true`). Set `false` on multi-replica PostgreSQL and run `python -m asha_shahayak.cli migrate` as a release step |
