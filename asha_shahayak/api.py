@@ -13,6 +13,7 @@ from .config import Settings, get_settings
 from .complaints import ComplaintStore
 from .data_handler import CsvDataHandler
 from .dashboard import router as dashboard_router
+from .portal import router as portal_router
 from .reconciliation import reconcile_saved_text
 from .storage import IntakeStore
 from .whatsapp import router as whatsapp_router
@@ -79,6 +80,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.include_router(dashboard_router)
+app.include_router(portal_router)
 app.include_router(whatsapp_router)
 
 

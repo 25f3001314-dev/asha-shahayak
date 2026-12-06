@@ -11,7 +11,7 @@ class StatusStore:
         "asha_id", "month", "head", "claimed_amount", "approved_amount",
         "stage", "stage_date",
     }
-    stages = {"anm_pending", "moic_pending", "bam_pending", "paid"}
+    stages = {"anm_pending", "moic_pending", "bam_pending", "paid", "rejected"}
 
     def __init__(self, database_path: str) -> None:
         self.database_path = database_path
@@ -42,6 +42,7 @@ class StatusStore:
                 "approved_amount": "INTEGER",
                 "stage": "TEXT",
                 "stage_date": "TEXT",
+                "remark": "TEXT",
             }
             for name, definition in migrations.items():
                 if name not in columns:
@@ -146,7 +147,7 @@ class StatusStore:
         with self._connect() as db:
             return [dict(row) for row in db.execute(
                 "SELECT asha_id, month, head, claimed_amount, approved_amount, "
-                "stage, stage_date FROM officer_status WHERE asha_id = ? "
+                "stage, stage_date, remark FROM officer_status WHERE asha_id = ? "
                 "ORDER BY id DESC",
                 (asha_id.upper(),),
             ).fetchall()]
@@ -192,7 +193,7 @@ class StatusStore:
         with self._connect() as db:
             query = (
                 "SELECT asha_id, month, head, claimed_amount, approved_amount, "
-                "stage, stage_date FROM officer_status WHERE head = ? AND month = ? "
+                "stage, stage_date, remark FROM officer_status WHERE head = ? AND month = ? "
             )
             params: tuple = (head, month)
             if asha_id:
@@ -200,3 +201,55 @@ class StatusStore:
                 params += (asha_id,)
             row = db.execute(query + "ORDER BY id DESC LIMIT 1", params).fetchone()
         return dict(row) if row else None
+
+    # --- Portal workflow (MOIC approval and payment release) -----------------
+
+    def rows_with_id(self) -> list[dict]:
+        with self._connect() as db:
+            return [dict(row) for row in db.execute(
+                "SELECT id, asha_id, month, head, claimed_amount, approved_amount, "
+                "stage, stage_date, remark FROM officer_status ORDER BY id"
+            ).fetchall()]
+
+    def get_row(self, row_id: int) -> dict | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT id, asha_id, month, head, claimed_amount, approved_amount, "
+                "stage, stage_date, remark FROM officer_status WHERE id = ?",
+                (row_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def advance(
+        self,
+        row_id: int,
+        *,
+        expected_stage: str,
+        new_stage: str,
+        stage_date: str,
+        remark: str,
+        approved_amount: int | None = None,
+    ) -> dict:
+        """Move one payment row to its next stage.
+
+        The update only happens if the row is still in `expected_stage`, so two
+        officers can never act on the same row twice.
+        """
+        if new_stage not in self.stages:
+            raise ValueError(f"unknown stage: {new_stage}")
+        with self._connect() as db:
+            if approved_amount is None:
+                changed = db.execute(
+                    "UPDATE officer_status SET stage = ?, stage_date = ?, remark = ? "
+                    "WHERE id = ? AND stage = ?",
+                    (new_stage, stage_date, remark, row_id, expected_stage),
+                ).rowcount
+            else:
+                changed = db.execute(
+                    "UPDATE officer_status SET stage = ?, stage_date = ?, remark = ?, "
+                    "approved_amount = ? WHERE id = ? AND stage = ?",
+                    (new_stage, stage_date, remark, approved_amount, row_id, expected_stage),
+                ).rowcount
+        if not changed:
+            raise ValueError("this payment is no longer in the stage you expected")
+        return self.get_row(row_id)

@@ -96,7 +96,7 @@
       </li>
       {% endfor %}
     </ul>
-    {% else %}<p class="empty">No entries yet. No confirmed complaints.</p>{% endif %}
+    {% endif %}
   </section>
 
   <div class="grid">
@@ -106,7 +106,7 @@
       <div class="table-wrap"><table><thead><tr><th>Receipt ID</th><th>Previous hash</th><th>Hash</th></tr></thead><tbody>
         {% for entry in entries %}<tr><td>{{ entry[1] }}</td><td>{{ entry[2] }}</td><td>{{ entry[3] }}</td></tr>{% endfor %}
       </tbody></table></div>
-      {% else %}<p class="empty">No entries yet. No ledger records.</p>{% endif %}
+      {% endif %}
     </section>
     <section class="card">
       <h2>Gap traces</h2>
@@ -114,7 +114,7 @@
       <div class="table-wrap"><table><thead><tr><th>Receipt ID</th><th>Stage</th><th>Rupee mismatch</th><th>Trace</th></tr></thead><tbody>
         {% for gap in gaps %}<tr><td>{{ gap[0] }}</td><td>{{ gap[1] }}</td><td>{{ gap[2] }}</td><td>{{ gap[3] }}</td></tr>{% endfor %}
       </tbody></table></div>
-      {% else %}<p class="empty">No entries yet. No gap traces.</p>{% endif %}
+      {% endif %}
     </section>
   </div>
 
@@ -210,7 +210,7 @@ ASHA-217,march,home_visit,450,300,moic_pending,2026-03-30</pre>
     <div class="table-wrap"><table><thead><tr><th>ASHA ID</th><th>Registered</th><th>Month</th><th>Head</th><th>Claimed</th><th>Approved</th><th>Stage</th><th>Stage date</th></tr></thead><tbody>
       {% for row in merged_rows %}<tr><td>{{ row.asha_id }}</td><td>{% if row.registered %}Yes{% else %}No{% endif %}</td><td>{{ row.month }}</td><td>{{ row.head }}</td><td>{{ row.claimed_amount }}</td><td>{{ row.approved_amount }}</td><td>{{ row.stage }}{% if stage_text.get(row.stage) %}<br><span class="stage-note">{{ stage_text[row.stage] }}</span>{% endif %}</td><td>{{ row.stage_date or "-" }}</td></tr>{% endfor %}
     </tbody></table></div>
-    {% else %}<p class="empty centered-state">No entries yet. No uploaded ASHA data yet.</p>{% endif %}
+    {% endif %}
     <p class="hint centered-state">The chatbot reads the current merged registry and working status data shown here.</p>
   </section>
 </main>

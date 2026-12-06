@@ -217,6 +217,10 @@ def build_reply(result: dict, receipt_id: str) -> str:
                 f"ब्लॉक रिकॉर्ड में भुगतान हो चुका है: ₹{status['approved_amount']}। "
                 f"स्थिति की तारीख: {status.get('stage_date') or 'तारीख नहीं दी गई'}।"
             )
+        elif stage == "rejected":
+            lines.append("ब्लॉक रिकॉर्ड में MOIC ने यह दावा अस्वीकृत किया है।")
+            if status.get("remark"):
+                lines.append(f"कारण: {status['remark']}।")
         else:
             labels = {
                 "anm_pending": "ANM voucher pending",

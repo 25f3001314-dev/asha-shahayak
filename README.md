@@ -67,6 +67,17 @@ ASHA-101,january,vaccination,300,300,paid,2026-01-28
 - The two files are validated together. A successful upload replaces the previous data. An invalid file leaves the existing data unchanged.
 - Access needs `ASHA_OFFICER_TOKEN`. Never put the token in source control, screenshots or slides.
 
+## Officer portals (MOIC and payment officer)
+
+Two separate logins share one record, and the WhatsApp bot reads that same record.
+
+- `/moic/login`: MOIC approves or rejects claims (a reason is required to reject, and the ASHA is told it).
+- `/payment/login`: the payment officer sends funding for approved claims with a bank reference. The row becomes `paid` and the ASHA sees it in WhatsApp.
+- Both portals show the same activity log (who did what, when) and a separate record for each ASHA.
+- Set `ASHA_MOIC_PASSWORD`, `ASHA_PAYMENT_PASSWORD`, `ASHA_PORTAL_SECRET` and `ASHA_SESSION_SALT` (see `.env.example`). A login with an empty password is disabled.
+- The MOIC page has a "Load 3 sample ASHAs" button (`data/sample_upload/`: ASHA-101, 102, 103, dummy phones). CSV upload stays on `/dashboard`.
+- New stage `rejected` is allowed in the status CSV.
+
 ## Run locally
 
 Requires Python 3.11+ and ffmpeg (with libopus) for voice conversion.

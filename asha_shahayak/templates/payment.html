@@ -1,0 +1,36 @@
+{% extends "portal_base.html" %}
+{% from "portal_parts.html" import tiles, row_line, asha_cards, activity %}
+{% block body %}
+<main class="shell">
+  <h1>{{ info.title }}</h1>
+  <p class="muted">Send funding for claims the MOIC has approved. The ASHA's record updates at once and the WhatsApp bot shows it to her as paid.</p>
+  {% if message %}<p class="toast{% if message_is_error %} error{% endif %}" role="status">{{ message }}</p>{% endif %}
+  {{ tiles(counts) }}
+
+  {% if payment_queue %}
+  <section class="card">
+    <h2>Approved claims waiting for funding</h2>
+    {% for r in payment_queue %}
+    <div class="item">
+      <div>{{ row_line(r, stage_text, stage_class) }}</div>
+      <form class="inline" method="post" action="/payment/rows/{{ r.id }}/pay">
+        <input class="wide" type="text" name="reference" placeholder="Payment reference / bank transaction ID" required>
+        <button class="approve" type="submit">Send ₹{{ r.approved_amount }} to ASHA</button>
+      </form>
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if moic_queue %}
+  <section class="card">
+    <h2>Still with the MOIC (coming to you next)</h2>
+    {% for r in moic_queue %}<div class="item">{{ row_line(r, stage_text, stage_class) }}</div>{% endfor %}
+  </section>
+  {% endif %}
+
+  {{ activity(log) }}
+  {% if ashas %}<h2 style="margin:24px 0 10px">Record of each ASHA</h2>{% endif %}
+  {{ asha_cards(ashas, trail, stage_text, stage_class) }}
+</main>
+{% endblock %}

@@ -35,6 +35,11 @@ class Settings(BaseSettings):
         "v20.0",
         validation_alias=AliasChoices("ASHA_META_GRAPH_VERSION", "WHATSAPP_GRAPH_VERSION"),
     )
+    portal_secret: str = ""
+    moic_username: str = "moic"
+    moic_password: str = ""
+    payment_username: str = "payment"
+    payment_password: str = ""
     sarvam_api_key: str = ""
     sarvam_api_url: str = "https://api.sarvam.ai/speech-to-text"
     session_salt: str = Field(

@@ -1,0 +1,50 @@
+{% extends "portal_base.html" %}
+{% from "portal_parts.html" import tiles, row_line, asha_cards, activity %}
+{% block body %}
+<main class="shell">
+  <h1>{{ info.title }}</h1>
+  <p class="muted">Approve or reject ASHA payment claims. Approved claims go to the payment officer, who then sends the funding.</p>
+  {% if message %}<p class="toast{% if message_is_error %} error{% endif %}" role="status">{{ message }}</p>{% endif %}
+  {{ tiles(counts) }}
+
+  {% if moic_queue %}
+  <section class="card">
+    <h2>Claims waiting for your decision</h2>
+    {% for r in moic_queue %}
+    <div class="item">
+      <div class="item-head"><div>{{ row_line(r, stage_text, stage_class) }}</div></div>
+      <form class="inline" method="post" action="/moic/rows/{{ r.id }}/approve">
+        <label>Approve amount ₹ <input class="narrow" type="number" min="0" name="approved_amount" value="{{ r.claimed_amount if r.claimed_amount is not none else r.approved_amount }}"></label>
+        <button class="approve" type="submit">Approve</button>
+      </form>
+      <form class="inline" method="post" action="/moic/rows/{{ r.id }}/reject">
+        <input class="wide" type="text" name="reason" placeholder="Reason for rejection (the ASHA will be told)" required>
+        <button class="reject" type="submit">Reject</button>
+      </form>
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if not rows %}
+  <section class="card">
+    <h2>Start with sample data</h2>
+    <p class="muted">Load 3 sample ASHAs (ASHA-101, ASHA-102, ASHA-103), each with her own separate record.</p>
+    {% if can_seed %}
+    <form method="post" action="/moic/samples"><button type="submit">Load 3 sample ASHAs</button></form>
+    {% else %}<p class="toast error">ASHA_SESSION_SALT is not set on the server, so sample ASHAs cannot be loaded.</p>{% endif %}
+  </section>
+  {% endif %}
+
+  {% if payment_queue %}
+  <section class="card">
+    <h2>Approved by you, waiting for funding</h2>
+    {% for r in payment_queue %}<div class="item">{{ row_line(r, stage_text, stage_class) }}</div>{% endfor %}
+  </section>
+  {% endif %}
+
+  {{ activity(log) }}
+  {% if ashas %}<h2 style="margin:24px 0 10px">Record of each ASHA</h2>{% endif %}
+  {{ asha_cards(ashas, trail, stage_text, stage_class) }}
+</main>
+{% endblock %}
