@@ -64,8 +64,8 @@
   <section id="chat" aria-live="polite"><div class="msg bot">नमस्ते। मैं ASHA Shahayak हूँ।<br><small>उदाहरण: ASHA-106, फिर “इसका पेमेंट बताओ”</small></div></section>
   <form id="loginForm" class="login" hidden>
     <p class="hint">पहले sign in करें। Username और password आपको अपने MOIC पोर्टल के अधिकारी से मिलेंगे।</p>
-    <input id="loginUser" autocomplete="username" autocapitalize="none" placeholder="username" required>
-    <input id="loginPass" type="password" autocomplete="current-password" placeholder="password" required>
+    <input id="loginUser" name="chat-user" autocomplete="off" autocapitalize="none" placeholder="username" required>
+    <input id="loginPass" name="chat-pass" type="password" autocomplete="new-password" placeholder="password" required>
     <button id="loginBtn" type="submit">Sign in</button>
   </form>
   <div class="composer">
