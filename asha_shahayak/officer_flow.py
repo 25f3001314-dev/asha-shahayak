@@ -122,9 +122,9 @@ async def _page(request: Request, settings: Settings, permission: Permission, mo
     return render(request, _data(settings, principal, mode, message), "officer_flow.html", status_code=code)
 
 
-def _back(path: str, message: str, error: bool = False) -> RedirectResponse:
+def _back(path: str, message: str, error: bool = False, anchor: str = "") -> RedirectResponse:
     query = {"msg": message, **({"err": "1"} if error else {})}
-    return RedirectResponse(f"{path}?{urlencode(query)}", status_code=303)
+    return RedirectResponse(f"{path}?{urlencode(query)}{anchor}", status_code=303)
 
 
 async def approvals_page(request: Request, settings: Annotated[Settings, Depends(get_settings)]):
@@ -254,9 +254,9 @@ async def register_asha(
                     registration_status="registered",
                 ))
     except ValueError as error:
-        return _back(APPROVALS, f"Error: {error}", True)
+        return _back(APPROVALS, f"Error: {error}", True, "#register")
     await audit(settings, principal, "asha.register", resource_type="asha", resource_id=asha_id)
-    return _back(APPROVALS, f"Registered {asha_id}. She should now send her ASHA ID once on WhatsApp from that number.")
+    return _back(APPROVALS, f"Registered {asha_id}. She should now send her ASHA ID once on WhatsApp from that number.", anchor="#register")
 
 
 router.add_api_route("/dashboard/approvals", approvals_page, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)

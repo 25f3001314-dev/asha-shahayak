@@ -20,7 +20,7 @@
     .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin:18px 0 20px; }
     .tile { background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
     .tile b { display:block; font-size:1.6rem; line-height:1.1; }
-    .toast { border-radius:8px; padding:12px 16px; margin:0 0 18px; background:#e9f8ef; border:1px solid #bce8ca; color:var(--green); }
+    .toast { position:sticky; top:8px; z-index:20; box-shadow:0 2px 10px #0002; border-radius:8px; padding:12px 16px; margin:0 0 18px; background:#e9f8ef; border:1px solid #bce8ca; color:var(--green); }
     .toast.error { background:#fdecec; border-color:#f4b4b4; color:var(--red); }
     .item { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-top:12px; background:#fafbfd; }
     form.inline { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; align-items:center; }
@@ -78,7 +78,7 @@
         <form class="inline" method="post" action="/dashboard/approvals/{{ r.id }}/reject"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input class="wide" type="text" name="reason" placeholder="Comment / reason for rejection (the ASHA will be told)" required>
           <button class="reject" type="submit">Reject</button></form></div>{% endfor %}</section>{% endif %}
-    {% if can_register %}<section class="card"><h2>Register an ASHA</h2>
+    {% if can_register %}<section class="card" id="register"><h2>Register an ASHA</h2>
       <p class="muted">Add the ASHA and her WhatsApp number. She then sends her ASHA ID once on WhatsApp from that number to link it.</p>
       <form class="inline" method="post" action="/dashboard/ashas"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input class="narrow" type="text" name="asha_id" placeholder="ASHA-1" required>
