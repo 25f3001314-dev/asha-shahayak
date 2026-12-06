@@ -90,7 +90,10 @@ def load_or_create_secrets(directory: Path) -> tuple[dict[str, str], bool]:
 
 def apply_environment(values: dict[str, str], directory: Path) -> str:
     """Export the demo settings into this process (and so into the server it starts)."""
-    os.environ.update(values)
+    # Never replace a value the host already set (for example the real ASHA_SESSION_SALT on Render):
+    # changing the salt would stop every registered phone number from matching.
+    for name, value in values.items():
+        os.environ.setdefault(name, value)
     os.environ["ASHA_COOKIE_SECURE"] = "false"  # plain http (localhost or a forwarded port)
     os.environ["ASHA_DEMO_ENABLED"] = "true"
     os.environ["ASHA_DEMO_LOGIN_USERNAME"] = LOGIN_USERNAME
