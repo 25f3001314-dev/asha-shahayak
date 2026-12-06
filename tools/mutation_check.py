@@ -217,6 +217,11 @@ MUTATIONS = [
      ["tests/test_demo_up.py"]),
 ]
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from mutations_photo_claims import MUTATIONS as PHOTO_CLAIM_MUTATIONS  # noqa: E402
+
+MUTATIONS += PHOTO_CLAIM_MUTATIONS
+
 
 def run(tests: list[str]) -> tuple[int, str]:
     result = subprocess.run([PY, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *tests],

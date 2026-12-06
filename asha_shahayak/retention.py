@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from .audit import record_audit
 from .auth.service import AuthService
 from .auth.tokens import auth_is_configured
+from .claims_intake.store import purge_expired as purge_expired_photos
 from .complaints import ComplaintStore
 from .config import Settings
 from .db.engine import session_scope
@@ -32,6 +33,7 @@ class RetentionReport:
     query_memory_deleted: int = 0
     auth_sessions_deleted: int = 0
     integration_raw_payloads_deleted: int = 0
+    photo_claims_purged: int = 0
     dry_run: bool = False
 
     def as_dict(self) -> dict:
@@ -61,6 +63,7 @@ def run_retention(
                 older_than=now - timedelta(days=settings.auth_session_retention_days)
             )
             report.integration_raw_payloads_deleted = purge_expired_raw_payloads(db, now)
+            report.photo_claims_purged = purge_expired_photos(db, now)
             record_audit(
                 db,
                 action="retention.run",
@@ -70,6 +73,7 @@ def run_retention(
     elif auth_is_configured(settings):
         with session_scope(settings) as db:
             report.integration_raw_payloads_deleted = purge_expired_raw_payloads(db, now, dry_run=True)
+            report.photo_claims_purged = purge_expired_photos(db, now, dry_run=True)
     logger.info("retention %s: %s", "dry-run" if dry_run else "run", report.as_dict())
     return report
 

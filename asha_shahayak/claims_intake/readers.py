@@ -279,7 +279,7 @@ class MockDocumentReader:
 
     name = "mock"
 
-    def __init__(self, *outcomes: ExtractedForm | ReaderError):
+    def __init__(self, *outcomes: ExtractedForm | Exception):
         self.outcomes = list(outcomes)
         self.calls = 0
 
@@ -288,7 +288,7 @@ class MockDocumentReader:
             raise ReaderError("empty", "mock reader has nothing scripted")
         outcome = self.outcomes[min(self.calls, len(self.outcomes) - 1)]
         self.calls += 1
-        if isinstance(outcome, ReaderError):
+        if isinstance(outcome, Exception):
             raise outcome
         return outcome
 
