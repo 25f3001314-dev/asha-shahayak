@@ -20,6 +20,7 @@ from asha_shahayak.auth.permissions import Permission
 from asha_shahayak.auth.principal import Principal
 from asha_shahayak.auth.routes import router as auth_router
 from asha_shahayak.config import Settings, get_settings
+from asha_shahayak.db.enums import Role
 from asha_shahayak.audio import to_wav_16k
 from asha_shahayak.factset import FactSet
 from asha_shahayak.middleware import RequestContextMiddleware
@@ -510,7 +511,23 @@ def _database_counts() -> dict[str, int | None]:
 
 
 _demo_only = [Depends(require_demo_enabled)]
-_chat_user = Depends(require_permission(Permission.CHAT_USE))
+_strict_chat_user = require_permission(Permission.CHAT_USE)
+
+
+async def _chat_principal(request: Request, config: Settings = Depends(get_settings)) -> Principal:
+    """A signed-in chat user; or, only in the open demo (ASHA_DEMO_OPEN_CHAT), a guest."""
+    if config.demo_enabled and config.demo_open_chat:
+        principal = await authenticate_request(request, config)
+        if principal is not None and principal.has(Permission.CHAT_USE):
+            return principal
+        return Principal(
+            username="demo-guest", role=Role.ASHA, auth_method="demo_guest",
+            permissions=frozenset({Permission.CHAT_USE, Permission.CHAT_ANY_WORKER}),
+        )
+    return await _strict_chat_user(request, config)
+
+
+_chat_user = Depends(_chat_principal)
 
 
 def _locked_asha_id(principal: Principal) -> str | None:
@@ -544,9 +561,11 @@ async def health(
     """Anonymous callers learn only that the server is up. Nothing here reveals the
     database location; counts and configuration flags need the health-detail permission."""
     principal = await authenticate_request(request, config)
+    has_key = bool(settings.sarvam_api_key)
+    if principal is None and config.demo_open_chat:
+        return {"ok": True, "open_chat": True, "voice_transcription": has_key, "voice_reply": has_key}
     if principal is None:
         return {"ok": True}
-    has_key = bool(settings.sarvam_api_key)
     body: dict[str, Any] = {"ok": True}
     if principal.has(Permission.CHAT_USE):
         body.update(voice_transcription=has_key, voice_reply=has_key)

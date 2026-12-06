@@ -88,3 +88,12 @@ async def test_reject_needs_reason_and_asha_is_told(client, make_user, settings)
     demo.settings = settings
     reply, _ = demo.payment_status_reply("ASHA-102")
     assert "अस्वीकृत" in reply and "Visit register missing" in reply
+
+
+async def test_open_demo_chat_needs_no_sign_in_only_when_switched_on(client, settings):
+    settings.demo_enabled = True
+    assert (await client.post("/api/text", json={"text": "ASHA-101"})).status_code == 401
+    settings.demo_open_chat = True
+    health = (await client.get("/api/health")).json()
+    assert health["open_chat"] is True
+    assert (await client.post("/api/text", json={"text": "ASHA-101"})).status_code == 200

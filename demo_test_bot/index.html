@@ -156,6 +156,7 @@ function clearTokens() {
   try { sessionStorage.removeItem("asha_access"); sessionStorage.removeItem("asha_refresh"); } catch (e) {}
 }
 function showLogin(show) {
+  // The demo chat needs no sign-in. Only a server that still requires one shows the form.
   loginForm.hidden = !show;
   if (show) setStatus("Sign in करें");
 }
@@ -412,7 +413,7 @@ async function checkHealth(attempt = 0) {
   try {
     const data = await api("/api/health", {}, 15000);
     serverReady = true;
-    if (!accessToken) { showLogin(true); return; }
+    if (!accessToken && !data.open_chat) { showLogin(true); return; }
     voiceReady = !!data.voice_transcription;
     const notes = [];
     if (!voiceReady) notes.push("voice के लिए Sarvam key चाहिए");
