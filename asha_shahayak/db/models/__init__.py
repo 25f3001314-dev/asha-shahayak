@@ -29,6 +29,7 @@ from .grievances import Grievance, GrievanceEvent
 from .identity import AuditEvent, AuthSession, User
 from .incentives import ActivityHeadMapping, IncentiveHead, RateCardVersion
 from .integrations import IntegrationLog
+from .intake import FormActivityAlias, PhotoClaimSubmission
 from .payments import (
     PaymentBatch,
     PaymentStatusEvent,
@@ -38,6 +39,8 @@ from .payments import (
 from .workers import Activity, Worker
 
 __all__ = [
+    "FormActivityAlias",
+    "PhotoClaimSubmission",
     "ConnectorCredentialMetadata",
     "ConnectorStatusHistory",
     "ConnectorSyncCursor",

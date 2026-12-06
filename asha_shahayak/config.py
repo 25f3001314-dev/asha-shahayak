@@ -101,6 +101,29 @@ class Settings(BaseSettings):
     bootstrap_admin_username: str = ""
     bootstrap_admin_password: SecretStr = SecretStr("")
 
+    # --- Photo claims (a photographed incentive form becomes a claim) -----------------
+    # The whole flow is off unless this is true. When off, an image or document message gets
+    # a polite "not switched on" reply and nothing is recorded.
+    photo_claims_enabled: bool = False
+    # Demo rates (A5, A12, A40) exist only while this is true. Never set it on a real deployment:
+    # there are no verified rates yet, and without it a form with no verified rate makes no claim.
+    demo_mode: bool = False
+    # Which reader turns a photo into form fields: sarvam (default), gemini (optional) or mock.
+    doc_reader: str = "sarvam"
+    gemini_api_key: SecretStr = SecretStr("")
+    gemini_model: str = "gemini-2.0-flash"
+    # Largest accepted photo or PDF, in bytes.
+    photo_max_bytes: int = 5 * 1024 * 1024
+    # A value read below this confidence is flagged for the ASHA and the MOIC.
+    photo_min_confidence: float = 0.8
+    # Give up on the reader after this many seconds (the claim is then not made).
+    doc_ai_timeout_seconds: float = 90.0
+    doc_ai_poll_seconds: float = 3.0
+    # How long the ASHA has to say yes or no to what was read.
+    photo_confirm_window_hours: int = 24
+    # Encrypted photos and read results are removed after this many days.
+    photo_retention_days: int = 90
+
     # --- Data retention ----------------------------------------------------------
     intake_payload_retention_days: int = 30
     complaint_draft_retention_days: int = 7

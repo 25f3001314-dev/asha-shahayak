@@ -429,3 +429,20 @@ class ReviewStatus(StrEnum):
     OPEN = "open"
     RESOLVED = "resolved"
     DISMISSED = "dismissed"
+
+
+# --- Photo claims --------------------------------------------------------------------
+class PhotoSubmissionStatus(StrEnum):
+    RECEIVED = "received"  # stored, not yet read
+    AWAITING_CONFIRMATION = "awaiting_confirmation"  # read and checked, waiting for the ASHA's yes or no
+    INCOMPLETE = "incomplete"  # the checks stopped it; the ASHA is asked to send a better photo
+    READ_FAILED = "read_failed"  # the reader timed out or returned nothing usable
+    DECLINED = "declined"  # the ASHA said no; nothing was recorded
+    CONFIRMED = "confirmed"  # the ASHA said yes and a claim was made
+    FAILED = "failed"  # the claim could not be made; nothing was recorded
+    SUPERSEDED = "superseded"  # a newer photo replaced it before the ASHA answered
+    EXPIRED = "expired"  # the ASHA did not answer in time
+
+
+class FormAliasSource(StrEnum):
+    ADMIN_CONFIGURED = "admin_configured"
