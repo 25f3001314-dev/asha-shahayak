@@ -93,7 +93,10 @@ def _where_reply(db: Session, worker: Worker) -> str:
 
 
 def _why_reply(db: Session, worker: Worker) -> str:
-    claim = _photo_claim(db, worker)
+    # With several claims, "why" is about the newest one that was rejected or returned.
+    claim = db.scalar(sa.select(Claim).join(PhotoClaimSubmission, PhotoClaimSubmission.claim_id == Claim.id).where(
+        Claim.worker_id == worker.id, Claim.status.in_(("rejected", "returned_for_correction")))
+        .order_by(Claim.status_changed_at.desc(), Claim.created_at.desc()).limit(1)) or _photo_claim(db, worker)
     if claim is None:
         return NO_CLAIM
     if claim.status in ("rejected", "returned_for_correction"):

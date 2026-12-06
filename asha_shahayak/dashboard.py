@@ -1,17 +1,21 @@
 import logging
 import tempfile
+import uuid
 from functools import partial
 from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData
 from starlette.datastructures import UploadFile as FormUpload
 
 from .audit import record_audit
+from .claims_intake import review
+from .claims_intake.store import read_photo
+from .claims_service import ADVANCE, REJECT, RETURN, ClaimError, transition
 from .auth.dependencies import COOKIE_NAME, authenticate_request, require_permission
 from .auth.permissions import Permission
 from .auth.principal import Principal
@@ -20,6 +24,7 @@ from .auth.tokens import AuthError, AuthNotConfigured, auth_is_configured, csrf_
 from .complaints import ComplaintStore
 from .config import Settings, get_settings
 from .db.engine import session_scope
+from .db.models import Claim
 from .demo_login import demo_login_prefill
 from .db.enums import Role, SessionKind
 from .ledger import Ledger
@@ -64,6 +69,14 @@ def system_warnings(settings: Settings, principal: Principal | None = None) -> l
     if principal is not None and principal.auth_method == "legacy_officer_token":
         warnings.append("This request used the shared officer token. Switch to user accounts.")
     return warnings
+
+
+def pending_claims(settings: Settings, principal: Principal) -> list[dict]:
+    """Photo and form claims waiting for this MOIC (empty for every other role)."""
+    if principal.user_id is None or not principal.has(Permission.CLAIMS_APPROVE):
+        return []
+    with session_scope(settings) as db:
+        return review.pending_for_moic(db, principal)
 
 
 def page_data(settings: Settings, principal: Principal) -> dict:
@@ -112,6 +125,7 @@ def page_data(settings: Settings, principal: Principal) -> dict:
         "has_uploaded_data": bool(statuses or registry_ids),
         "reason_codes": REASON_CODES,
         "warnings": system_warnings(settings, principal),
+        "pending_claims": pending_claims(settings, principal),
         "message": None,
     }
 
@@ -434,6 +448,112 @@ async def reset_registry(
     return RedirectResponse("/dashboard", status_code=303)
 
 
+# --- Claim review (MOIC) ---------------------------------------------------------------
+DECISIONS = {"approve": ADVANCE, "reject": REJECT, "return": RETURN}
+DONE_TEXT = {
+    "approve": "दावा मंज़ूर किया गया। (यह प्लेटफ़ॉर्म का एक चरण है, आगे BAM देखेगा।)",
+    "reject": "दावा अस्वीकार किया गया। कारण ASHA को बताया जाएगा।",
+    "return": "दावा सुधार के लिए लौटाया गया।",
+}
+PHOTO_HEADERS = {**NO_STORE, "X-Content-Type-Options": "nosniff",
+                 "Content-Security-Policy": "default-src 'none'; sandbox"}
+
+
+def _review_context(settings: Settings, principal: Principal, claim_id: str, message: str | None = None):
+    with session_scope(settings) as db:
+        claim = review.claim_for(db, principal, claim_id)
+        if claim is None:
+            return None
+        data = review.review_data(settings, db, claim)
+    uses_cookie = principal.auth_method == "cookie" and principal.session_id is not None
+    data.update(csrf_token=csrf_token(settings, principal.session_id) if uses_cookie else "",
+                signed_in_as=principal.username, message=message)
+    return data
+
+
+async def claim_review_page(
+    claim_id: str,
+    request: Request,
+    principal: Annotated[Principal, Depends(_guard(Permission.CLAIMS_APPROVE))],
+    settings: Annotated[Settings, Depends(get_settings)],
+    done: str | None = None,
+) -> HTMLResponse:
+    data = await run_in_threadpool(_review_context, settings, principal, claim_id, DONE_TEXT.get(done or ""))
+    if data is None:
+        raise HTTPException(status_code=404, detail="that claim is not in your records")
+    return render(request, data, "claim_review.html")
+
+
+async def claim_photo(
+    claim_id: str,
+    principal: Annotated[Principal, Depends(_guard(Permission.CLAIMS_APPROVE))],
+    settings: Annotated[Settings, Depends(get_settings)],
+):
+    """The form photo, only for an officer who reaches this ASHA. Each read is audited."""
+    def load():
+        with session_scope(settings) as db:
+            try:
+                claim = db.get(Claim, uuid.UUID(claim_id))
+            except ValueError:
+                claim = None
+            sub = review.submission_for(db, claim) if claim else None
+            if sub is None:
+                raise ClaimError("photo_not_found", "that photo is not in your records", 404)
+            try:
+                # read_photo does the scope check and the audit row; a refusal is committed first.
+                return read_photo(settings, db, principal, sub.id)
+            except ClaimError:
+                db.commit()
+                raise
+    try:
+        content, media_type = await run_in_threadpool(load)
+    except ClaimError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.message) from error
+    return Response(content, media_type=media_type, headers=PHOTO_HEADERS)
+
+
+def _decide(settings: Settings, principal: Principal, claim_id: str, action: str, reason: str, version: int):
+    with session_scope(settings) as db:
+        claim = review.claim_for(db, principal, claim_id)
+        if claim is None:
+            raise ClaimError("claim_not_found", "that claim is not in your records", 404)
+        # No amount is passed: the MOIC approves the amount as it stands, never a new one.
+        transition(db, principal, claim, "moic", DECISIONS[action], reason=reason, expected_version=version)
+
+
+async def claim_decision(
+    claim_id: str,
+    request: Request,
+    principal: Annotated[Principal, Depends(_guard(Permission.CLAIMS_APPROVE))],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> HTMLResponse | RedirectResponse:
+    form = await read_form(request)
+    action = str(form.get("decision") or "")
+    if action not in DECISIONS:
+        raise HTTPException(status_code=422, detail="invalid decision")
+    try:
+        version = int(str(form.get("expected_version") or ""))
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail="expected_version is required") from error
+    reason = str(form.get("reason") or "")
+    try:
+        await run_in_threadpool(_decide, settings, principal, claim_id, action, reason, version)
+    except ClaimError as error:
+        # Refusals are recorded too (who tried what), then the page shows the plain reason.
+        await audit(settings, principal, "claims.moic.refused", resource_type="claim", resource_id=claim_id,
+                    detail={"decision": action, "code": error.code})
+        if error.status_code == 404:
+            raise HTTPException(status_code=404, detail=error.message) from error
+        data = await run_in_threadpool(_review_context, settings, principal, claim_id, f"Error: {error.message}")
+        if data is None:
+            raise HTTPException(status_code=404, detail=error.message) from error
+        return render(request, data, "claim_review.html", status_code=error.status_code)
+    return RedirectResponse(f"/dashboard/claims/{claim_id}?done={action}", status_code=303)
+
+
+router.add_api_route("/dashboard/claims/{claim_id}", claim_review_page, methods=["GET"], response_class=HTMLResponse)
+router.add_api_route("/dashboard/claims/{claim_id}/photo", claim_photo, methods=["GET"], response_model=None)
+router.add_api_route("/dashboard/claims/{claim_id}/decision", claim_decision, methods=["POST"], response_model=None)
 router.add_api_route("/dashboard", dashboard_page, methods=["GET"], response_class=HTMLResponse)
 router.add_api_route(
     "/dashboard/login", login_page, methods=["GET"], response_class=HTMLResponse, response_model=None

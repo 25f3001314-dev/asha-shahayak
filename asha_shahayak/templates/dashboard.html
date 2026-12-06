@@ -101,6 +101,15 @@
     {% else %}<p class="empty">No entries yet.</p>{% endif %}
   </section>
 
+  {% if pending_claims %}
+  <section class="card">
+    <h2 class="centered-state">दावे जो MOIC की समीक्षा के लिए रुके हैं</h2>
+    <div class="table-wrap"><table><thead><tr><th>Claim</th><th>ASHA ID</th><th>माह</th><th></th></tr></thead><tbody>
+      {% for claim in pending_claims %}<tr><td>{{ claim.claim_number }}{% if claim.demo %} <span class="stage-note">डेमो दर</span>{% endif %}</td><td>{{ claim.asha_id }}</td><td>{{ claim.period }}</td><td><a href="/dashboard/claims/{{ claim.claim_id }}">समीक्षा करें{% if claim.has_photo %} (फ़ोटो){% endif %}</a></td></tr>{% endfor %}
+    </tbody></table></div>
+  </section>
+  {% endif %}
+
   <div class="grid">
     <section class="card">
       <h2>Ledger entries</h2>
