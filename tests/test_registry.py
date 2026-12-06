@@ -139,7 +139,7 @@ async def test_dashboard_registry_upload_and_reset(tmp_path):
     finally:
         app.dependency_overrides.clear()
 
-    assert upload.status_code == 200
+    assert upload.status_code == 303
     assert reset.status_code == 303
     with sqlite3.connect(settings.database_path) as db:
         row = db.execute(

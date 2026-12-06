@@ -24,7 +24,7 @@ Built for the Hack for Social Cause hackathon (Healthcare & Wellbeing). Team Ary
 bash scripts/run_demo.sh
 ```
 
-It creates `demo_run/`, generates random demo secrets once (kept in `demo_run/.env.demo`, git-ignored, reused on every restart, so a new terminal never loses them), migrates, loads the demo story (state `ZZ`), creates `demo-moic`, `demo-bcpm` and `demo-asha1`, and starts the server on `0.0.0.0:8000` (Codespaces port forwarding works). It prints the login address, username and password; the sign-in form is pre-filled, so you only press **Sign in**. Run it again any time: it is idempotent. It uses `demo_run/app.sqlite3` and ignores `ASHA_DATABASE_URL`; only an explicit `ASHA_DATABASE_PATH` points it elsewhere. After pulling new code, stop the server (Ctrl+C) and run it again, or the old page stays.
+It creates `demo_run/`, generates random demo secrets once (kept in `demo_run/.env.demo`, git-ignored, reused on every restart, so a new terminal never loses them), migrates, loads the demo story (state `ZZ`), creates `demo-moic`, `demo-bcpm`, `demo-bam` (payment officer) and `demo-asha1`, and starts the server on `0.0.0.0:8000` (Codespaces port forwarding works). It prints the login address, username and password; the sign-in form is pre-filled, so you only press **Sign in**. Run it again any time: it is idempotent. It uses `demo_run/app.sqlite3` and ignores `ASHA_DATABASE_URL`; only an explicit `ASHA_DATABASE_PATH` points it elsewhere. After pulling new code, stop the server (Ctrl+C) and run it again, or the old page stays.
 
 The manual route (your own accounts):
 
@@ -57,6 +57,19 @@ Hindi voice note or text
 - **Idempotency:** the external WhatsApp message ID is a unique key, so a replayed webhook never creates a second record.
 - **Privacy:** phone numbers are hashed with a salt. The WhatsApp webhook's sender number and profile name are not stored; message content older than `ASHA_INTAKE_PAYLOAD_RETENTION_DAYS` (30) is removed, as are unconfirmed complaint drafts and expired conversation memory. Raw voice bytes are deleted after transcription.
 - **Worker isolation:** a payment record is only shown to the worker it belongs to. A sender who is not a verified, registered ASHA is told her identity is not verified and sees no block record.
+
+## MOIC approvals and payment officer funding
+
+Same sign-in (`/dashboard/login`), two roles, one shared record that the WhatsApp bot reads.
+
+- **MOIC** lands on `/dashboard` and opens `/dashboard/approvals`: approve (amount can only go down) or reject (a reason is required and the ASHA is told it).
+- **Payment officer (BAM, user `demo-bam` in the demo)** lands on `/dashboard/funding`: records the bank reference of funding that was sent. The row becomes `paid`, and the ASHA sees it in WhatsApp. This app does not move money; this step is the officer's record of a payment made elsewhere.
+- Both pages show the same activity log (who, what, when) and a separate record for each ASHA. Each action is also written to the platform audit log.
+- The MOIC approvals page has a "Register an ASHA" form (ID, name, WhatsApp number). She then sends her ASHA ID once on WhatsApp from that number. No sample ASHAs ship with the app.
+- The sign-in page has "Login as MOIC" and "Login as Payment officer"; both pages are headed CHC Ramnagar.
+- A photo form the ASHA confirms on WhatsApp appears on the approvals page (with a link to the photo), then goes to the payment officer after the MOIC accepts it.
+
+> **The old `/dashboard` page was removed.** `/dashboard` now sends a signed-in MOIC to `/dashboard/approvals` (BAM lands on `/dashboard/funding`). The CSV upload, registry-reset and complaint-reason routes still exist as form endpoints, but no page links to them, so the sections below describe them for API use only.
 
 ## MOIC Portal (officer dashboard)
 
@@ -158,7 +171,7 @@ The separate photo-intake flow accepts WhatsApp JPEG/PNG images and PDF document
 
 - Set `ASHA_INTEGRATION_ENCRYPTION_KEYS` before enabling intake. The encrypted document and OCR payload are retained for `ASHA_PHOTO_INTAKE_RETENTION_DAYS` (30 days by default); run the existing retention worker/command to purge expired payloads.
 - Configure `ASHA_SARVAM_API_KEY` and `ASHA_DOCUMENT_READER=sarvam` for document reading, plus the Meta webhook credentials and a sender-bound ASHA registry. A missing reader, key, mapping, or applicable approved rate fails closed; no claim is created.
-- `ASHA_DEMO_MODE=1` enables only the clearly labelled fictional A5 = ₹100, A12 = ₹200, and A40 = ₹50 demo rates. Keep it unset/`0` outside an isolated demo. Demo rates are not official entitlements.
+- `ASHA_DEMO_MODE=1` enables only the clearly labelled fictional A5 = ₹100, A12 = ₹200, and A40 = ₹50 demo rates, plus (matched by the printed serial number, serials 1-9 only, at the amounts printed on the form) demo rates for the paper incentive form. `demo-up` turns it on. `python tools/make_demo_forms.py [ASHA-ID] [Name] [MM/YYYY]` writes five hand-filled test photos into `demo_forms/`. Keep it unset/`0` outside an isolated demo. Demo rates are not official entitlements.
 - MOIC review is at `/dashboard/photo-claims`; it requires a signed-in, in-scope MOIC account. The photo/document route is separately authenticated and scoped. Status updates are queued in order and sent as Hindi text, with voice where configured, on the ASHA's next verified inbound message.
 - The reader, Meta transport, and TTS integrations are **mock-tested/offline-tested only**; live provider behavior and OCR accuracy on real forms have not been verified. The sample form photos and the referenced updated `KIRO_PROMPT_HI.md` were unavailable, so exact photo-to-field matching remains pending.
 - CSV v2 documentation and a sample are at [`docs/CSV_RULE_V2_HI.md`](docs/CSV_RULE_V2_HI.md) and [`docs/samples/status_v2_sample.csv`](docs/samples/status_v2_sample.csv). The referenced KIRO Section F was unavailable; the v2 CSV is documented separately and is not the photo-claim intake contract.

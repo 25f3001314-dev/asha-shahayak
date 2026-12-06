@@ -61,6 +61,10 @@ class Permission(StrEnum):
     CLAIMS_ENTER = "claims:enter"  # BCPM: enter the verified claim
     CLAIMS_APPROVE = "claims:approve"  # MOIC: approve the claim
     CLAIMS_PROCESS = "claims:process"  # BAM: process the financial record
+    # Officer status rows (the record the WhatsApp bot reads): MOIC approves or rejects a row,
+    # the payment officer (BAM) records that funding was sent. Both are written to a shared log.
+    STATUS_DECIDE = "status:decide"
+    STATUS_FUND = "status:fund"
 
 
 _BLOCK_OFFICER = frozenset(
@@ -93,7 +97,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
         {
             Permission.AUTH_SELF, Permission.DASHBOARD_VIEW, Permission.DASHBOARD_UPLOAD,
             Permission.DASHBOARD_REGISTRY_RESET, Permission.DASHBOARD_REVIEW_COMPLAINTS,
-            Permission.TRACKING_MOIC, Permission.CLAIMS_APPROVE,
+            Permission.TRACKING_MOIC, Permission.CLAIMS_APPROVE, Permission.STATUS_DECIDE,
         }
     ),
     # The BAM handles the financial record and the payment file, so the BAM reconciles.
@@ -102,6 +106,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
             Permission.AUTH_SELF, Permission.PAYMENTS_IMPORT, Permission.PAYMENTS_ATTEST,
             Permission.LEDGER_READ, Permission.RECONCILE_VIEW, Permission.RECONCILE_RUN,
             Permission.RECONCILE_RESOLVE, Permission.TRACKING_BAM, Permission.CLAIMS_PROCESS,
+            Permission.STATUS_FUND,
         }
     ),
     # District and state officers read payment history and the review queue; they do not decide it.

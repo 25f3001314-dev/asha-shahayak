@@ -13,7 +13,7 @@ from starlette.datastructures import UploadFile as FormUpload
 
 from .audit import record_audit
 from .auth.dependencies import COOKIE_NAME, authenticate_request, require_permission
-from .auth.permissions import Permission
+from .auth.permissions import Permission, permissions_for
 from .auth.principal import Principal
 from .auth.service import AuthService
 from .auth.tokens import AuthError, AuthNotConfigured, auth_is_configured, csrf_token
@@ -33,6 +33,14 @@ logger = logging.getLogger(__name__)
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 router = APIRouter()
 NO_STORE = {"Cache-Control": "no-store, max-age=0"}
+APPROVALS = "/dashboard/approvals"
+
+
+def _to_approvals(message: str) -> RedirectResponse:
+    from urllib.parse import urlencode
+
+    error = "error" in message.lower()
+    return RedirectResponse(f"{APPROVALS}?{urlencode({'msg': message, **({'err': '1'} if error else {})})}", status_code=303)
 REASON_CODES = ("missing_payment", "wrong_amount", "wrong_activity", "wrong_month", "other")
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 # Roles that have no MOIC Portal (dashboard) access but do have a payment tracking page.
@@ -64,56 +72,6 @@ def system_warnings(settings: Settings, principal: Principal | None = None) -> l
     if principal is not None and principal.auth_method == "legacy_officer_token":
         warnings.append("This request used the shared officer token. Switch to user accounts.")
     return warnings
-
-
-def page_data(settings: Settings, principal: Principal) -> dict:
-    complaint_store = ComplaintStore(settings.database_path)
-    ledger = Ledger(settings.database_path, settings.receipt_prefix)
-    statuses = StatusStore(settings.database_path).all()
-    registry_ids = AshaRegistry(
-        settings.database_path, settings.session_salt
-    ).ids()
-    rows_by_asha: dict[str, list[dict]] = {}
-    for row in statuses:
-        if row["asha_id"]:
-            rows_by_asha.setdefault(row["asha_id"], []).append(row)
-    merged_rows = []
-    for asha_id in sorted(registry_ids | set(rows_by_asha)):
-        # Every status row of the ASHA is listed (a voucher has many lines per month).
-        for row in rows_by_asha.get(asha_id) or [{}]:
-            merged_rows.append(
-                {
-                    "asha_id": asha_id,
-                    "registered": asha_id in registry_ids,
-                    "month": row.get("month", ""),
-                    "head": row.get("head", ""),
-                    "claimed_amount": row.get("claimed_amount", ""),
-                    "approved_amount": row.get("approved_amount", ""),
-                    "source": row.get("source", ""),
-                    "rate_rupees": row.get("rate_rupees", ""),
-                    "unit_count": row.get("unit_count", ""),
-                    "stage": row.get("stage", ""),
-                    "stage_date": row.get("stage_date", ""),
-                }
-            )
-    uses_cookie = principal.auth_method == "cookie" and principal.session_id is not None
-    return {
-        # Only cookie sessions need (and get) a CSRF token; header credentials aren't
-        # sent automatically by a browser, so they can't be forged cross-site.
-        "csrf_token": csrf_token(settings, principal.session_id) if uses_cookie else "",
-        "signed_in_as": principal.username,
-        "can_sign_out": uses_cookie,
-        "complaints": complaint_store.confirmed(),
-        "entries": ledger.entries(),
-        "gaps": ledger.gaps(),
-        "statuses": statuses,
-        "registry_ids": registry_ids,
-        "merged_rows": merged_rows,
-        "has_uploaded_data": bool(statuses or registry_ids),
-        "reason_codes": REASON_CODES,
-        "warnings": system_warnings(settings, principal),
-        "message": None,
-    }
 
 
 async def read_form(request: Request) -> FormData:
@@ -185,7 +143,7 @@ async def login_page(
 ) -> HTMLResponse | RedirectResponse:
     principal = await authenticate_request(request, settings, allow_cookie=True)
     if principal is not None:
-        return RedirectResponse("/dashboard", status_code=303)
+        return RedirectResponse(APPROVALS, status_code=303)
     return render(request, _login_context(settings), "login.html")
 
 
@@ -204,7 +162,7 @@ async def login_submit(
     except AuthNotConfigured:
         return render(
             request,
-            _login_context(settings, "Error: sign-in is not configured. Run bash scripts/run_demo.sh."),
+            _login_context(settings, "Error: sign-in is temporarily unavailable. Please try again later."),
             "login.html",
             status_code=503,
         )
@@ -216,7 +174,12 @@ async def login_submit(
             "login.html",
             status_code=401,
         )
-    landing = "/dashboard/payments" if Role(pair.user.role) in PAYMENT_PAGE_ROLES else "/dashboard/photo-claims"
+    role = Role(pair.user.role)
+    landing = (
+        "/dashboard/funding" if role is Role.BAM
+        else APPROVALS if Permission.STATUS_DECIDE in permissions_for(role)
+        else "/dashboard/payments"
+    )
     response = RedirectResponse(landing, status_code=303)
     response.headers.update(NO_STORE)
     response.set_cookie(
@@ -260,7 +223,8 @@ async def dashboard_page(
         return render(request, _login_context(settings), "login.html", status_code=401)
     if not principal.has(Permission.DASHBOARD_VIEW):
         raise HTTPException(status_code=403, detail="permission denied")
-    return render(request, page_data(settings, principal))
+    # The old MOIC Portal page is gone: officers work on the approvals page instead.
+    return RedirectResponse(APPROVALS if principal.has(Permission.STATUS_DECIDE) else "/dashboard/payments", status_code=303)
 
 
 async def save_reason(
@@ -281,7 +245,7 @@ async def save_reason(
         settings, principal, "complaint.set_reason",
         resource_type="complaint", resource_id=complaint_id, detail={"reason_code": reason_code},
     )
-    return RedirectResponse("/dashboard", status_code=303)
+    return RedirectResponse(APPROVALS, status_code=303)
 
 
 async def upload_status(
@@ -293,14 +257,14 @@ async def upload_status(
     outcome = {"result": "rejected"}
     try:
         count = StatusStore(settings.database_path).import_csv(content)
-        data = page_data(settings, principal)
+        data = {}
         data["message"] = f"{count} status rows stored"
         outcome = {"result": "stored", "rows": count}
     except ValueError as error:
-        data = page_data(settings, principal)
+        data = {}
         data["message"] = f"CSV error: {error}"
     await audit(settings, principal, "upload.status", resource_type="status_csv", detail=outcome)
-    return render(request, data)
+    return _to_approvals(data["message"])
 
 
 async def _csv_notice_plan(request: Request, settings: Settings, principal: Principal):
@@ -371,14 +335,14 @@ async def upload_registry(
         count = AshaRegistry(
             settings.database_path, settings.session_salt
         ).import_csv(content)
-        data = page_data(settings, principal)
+        data = {}
         data["message"] = f"{count} ASHA registrations stored"
         outcome = {"result": "stored", "rows": count}
     except ValueError as error:
-        data = page_data(settings, principal)
+        data = {}
         data["message"] = f"Registration CSV error: {error}"
     await audit(settings, principal, "upload.registry", resource_type="registry_csv", detail=outcome)
-    return render(request, data)
+    return _to_approvals(data["message"])
 
 
 async def upload_dashboard_data(
@@ -408,10 +372,9 @@ async def upload_dashboard_data(
         outcome = {"result": "replaced", "registry_rows": registry_count, "status_rows": status_count}
     except ValueError as error:
         message = f"CSV error: {error}"
-    data = page_data(settings, principal)
-    data["message"] = message
+    data = {"message": message}
     await audit(settings, principal, "upload.replace_all", resource_type="dashboard_data", detail=outcome)
-    return render(request, data)
+    return _to_approvals(data["message"])
 
 
 async def reset_registry(
@@ -431,7 +394,7 @@ async def reset_registry(
         settings, principal, "registry.reset_binding",
         resource_type="asha", resource_id=asha_id.upper(),
     )
-    return RedirectResponse("/dashboard", status_code=303)
+    return RedirectResponse(APPROVALS, status_code=303)
 
 
 router.add_api_route("/dashboard", dashboard_page, methods=["GET"], response_class=HTMLResponse)

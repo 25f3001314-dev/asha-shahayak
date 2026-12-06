@@ -1,7 +1,7 @@
 """Resolve form labels to approved mappings and period-valid rates."""
 
 import calendar
-from datetime import date
+from datetime import date, datetime, timezone
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
@@ -10,7 +10,45 @@ from ..config import Settings
 from ..db.enums import ConfigStatus, RateSource, RateType
 from ..db.models import ActivityHeadMapping, IncentiveHead, RateCardVersion, Worker
 
+# Demo only (ASHA_DEMO_MODE): serials 1-9 of the printed monthly incentive form, matched by
+# serial number. Rates are the form's printed amounts; they are not an official entitlement.
+FORM_DEMO_ROWS = {
+    1: ("community_health", 200), 2: ("national_programme", 150), 3: ("other_approved", 150),
+    4: ("maternal_health", 300), 5: ("antenatal_care", 300), 6: ("postnatal_care", 300),
+    7: ("child_health", 300), 8: ("family_planning", 300), 9: ("institutional_delivery", 100),
+}  # "immunization" is left out on purpose: the A5/demo-story heads already use it
 DEMO_RATE_CARD_PAISE = {"A5": 10_000, "A12": 20_000, "A40": 5_000}
+DEMO_RATE_CARD_PAISE.update({f"F{n}": rupees * 100 for n, (_t, rupees) in FORM_DEMO_ROWS.items()})
+
+
+def ensure_form_demo_rates(db: Session) -> None:
+    """Idempotently create the demo heads for FORM_DEMO_ROWS. Needs one existing user as approver."""
+    from ..db.models import User
+
+    if db.scalar(sa.select(IncentiveHead.id).where(IncentiveHead.code == "F1", IncentiveHead.state_code == "ALL")):
+        return
+    approver = db.scalar(sa.select(User).order_by(User.created_at).limit(1))
+    if approver is None:
+        return
+    now = datetime.now(timezone.utc)
+    for number, (activity_type, rupees) in FORM_DEMO_ROWS.items():
+        head = IncentiveHead(
+            code=f"F{number}", name=f"फ़ॉर्म क्रम {number}", scheme_code="DEMO", state_code="ALL",
+            description="Demonstration head for the printed form. Not an official incentive head.",
+        )
+        db.add(head)
+        db.flush()
+        db.add(ActivityHeadMapping(
+            incentive_head_id=head.id, activity_type=activity_type, status=ConfigStatus.ACTIVE.value,
+            authority_ref="DEMO ONLY: not a government order", effective_from=date(2020, 1, 1),
+            approved_by_user_id=approver.id, approved_at=now,
+        ))
+        db.add(RateCardVersion(
+            incentive_head_id=head.id, version_no=1, rate_amount_paise=rupees * 100, rate_type="per_unit",
+            effective_from=date(2020, 1, 1), source_type="sample_only", source_ref="DEMO ONLY",
+            status=ConfigStatus.ACTIVE.value, approved_by_user_id=approver.id, approved_at=now,
+        ))
+    db.flush()
 
 
 def resolve_activity_rates(
@@ -22,6 +60,8 @@ def resolve_activity_rates(
     settings: Settings,
 ) -> tuple[dict[str, tuple[str, int]], set[str]]:
     """Return unique exact-match labels with a rate that covers the whole month."""
+    if settings.asha_demo_mode:
+        ensure_form_demo_rates(db)
     period_start = date(year, month, 1)
     period_end = date(year, month, calendar.monthrange(year, month)[1])
     rows = db.execute(

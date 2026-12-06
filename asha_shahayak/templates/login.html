@@ -18,6 +18,10 @@
     .error { background:#fdecec; border:1px solid #f4b4b4; border-radius:8px; color:#9b1c1c; padding:10px 14px; margin:0 0 8px; }
     .demo { margin:12px 0 0; font-size:.85rem; }
     code { background:#eef2f7; border-radius:4px; padding:2px 5px; }
+    .roles { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:0 0 6px; }
+    .roles button { margin:0; background:#fff; color:var(--ink); border:1px solid #c9d2df; }
+    .roles button:hover { background:#f1f5f9; }
+    .roles button[aria-pressed=true] { background:var(--primary); color:#fff; border-color:var(--primary); }
     .warning { background:#fff6e0; border:1px solid #f3d38b; border-radius:8px; color:#7a4b00; padding:10px 14px; margin:0 0 8px; }
   </style>
 </head>
@@ -26,7 +30,10 @@
   <h1>MOIC Portal</h1>
   <p>चिकित्सा अधिकारी प्रभारी (MOIC) पोर्टल</p>
   {% if message %}<p class="error" role="alert">{{ message }}</p>{% endif %}
-  {% if not auth_ready %}<p class="warning" role="alert">Sign-in is not set up. Run <code>bash scripts/run_demo.sh</code> to start the demo.</p>{% endif %}
+  <div class="roles" role="group" aria-label="Sign in as">
+    <button type="button" id="roleMoic" aria-pressed="true">Login as MOIC</button>
+    <button type="button" id="rolePay" aria-pressed="false">Login as Payment officer</button>
+  </div>
   <form method="post" action="/dashboard/login" autocomplete="on">
     <label for="username">Username</label>
     <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" required{% if prefill %} value="{{ prefill.username }}"{% else %} autofocus{% endif %}>
@@ -36,5 +43,19 @@
   </form>
   {% if prefill %}<p class="demo">Demo account filled in. Press Sign in.</p>{% endif %}
 </main>
+<script>
+(function () {
+  var user = document.getElementById("username"), moic = document.getElementById("roleMoic"), pay = document.getElementById("rolePay");
+  var names = {% if prefill %}{{ [prefill.username, "demo-bam"]|tojson }}{% else %}null{% endif %};
+  function pick(role) {
+    moic.setAttribute("aria-pressed", role === "moic");
+    pay.setAttribute("aria-pressed", role === "pay");
+    if (names) user.value = role === "pay" ? names[1] : names[0];
+    else user.focus();
+  }
+  moic.onclick = function () { pick("moic"); };
+  pay.onclick = function () { pick("pay"); };
+})();
+</script>
 </body>
 </html>

@@ -26,6 +26,7 @@ LOGIN_USERNAME = "demo-moic"
 DEMO_USERS = (
     ("demo-moic", "moic", {}, "Demo MOIC"),
     ("demo-bcpm", "bcpm", {}, "Demo BCPM"),
+    ("demo-bam", "bam", {}, "Demo Payment Officer (BAM)"),
     ("demo-asha1", "asha", {"asha_id": "DEMO-ASHA-001"}, "Demo ASHA 1"),
 )
 # Test numbers for the five demo ASHAs (stored only as salted hashes).
@@ -89,9 +90,14 @@ def load_or_create_secrets(directory: Path) -> tuple[dict[str, str], bool]:
 
 def apply_environment(values: dict[str, str], directory: Path) -> str:
     """Export the demo settings into this process (and so into the server it starts)."""
-    os.environ.update(values)
+    # Never replace a value the host already set (for example the real ASHA_SESSION_SALT on Render):
+    # changing the salt would stop every registered phone number from matching.
+    for name, value in values.items():
+        os.environ.setdefault(name, value)
     os.environ["ASHA_COOKIE_SECURE"] = "false"  # plain http (localhost or a forwarded port)
     os.environ["ASHA_DEMO_ENABLED"] = "true"
+    os.environ.setdefault("ASHA_DEMO_OPEN_CHAT", "true")  # the chat needs no sign-in in the demo
+    os.environ.setdefault("ASHA_DEMO_MODE", "1")  # serial-number demo rates for the printed form
     os.environ["ASHA_DEMO_LOGIN_USERNAME"] = LOGIN_USERNAME
     # Never write into a real platform database: only an explicit ASHA_DATABASE_PATH is honoured.
     os.environ["ASHA_DATABASE_URL"] = ""
@@ -110,7 +116,6 @@ def prepare(directory: Path) -> DemoRun:
     from .db.models import User, Worker
     from .government_integration.core.crypto import SecretBox
     from .government_integration.demo_story import build_demo_story
-    from .registry import AshaRegistry
 
     values, created = load_or_create_secrets(directory)
     database_path = apply_environment(values, directory)
@@ -146,10 +151,7 @@ def prepare(directory: Path) -> DemoRun:
                 user.locked_until = None
                 users_created.append(f"{username} (password reset)")
 
-    registry = AshaRegistry(settings.database_path, settings.session_salt)
-    for asha_id, phone in DEMO_PHONES.items():
-        registry.import_csv(f"asha_id,phone_number\n{asha_id},{phone}\n".encode())
-        registry.bind_sender(asha_id, phone)
+    # No fictional ASHAs are put in the WhatsApp registry: the MOIC registers the real ones.
     return DemoRun(directory, database_path, password, created, story_loaded, users_created)
 
 

@@ -53,7 +53,7 @@ class StatusStore:
         "asha_id", "month", "head", "claimed_amount", "approved_amount",
         "stage", "stage_date",
     }
-    stages = {"anm_pending", "moic_pending", "bam_pending", "paid"}
+    stages = {"anm_pending", "moic_pending", "bam_pending", "paid", "rejected"}
 
     def __init__(self, database_path: str) -> None:
         self.database_path = database_path
@@ -89,6 +89,9 @@ class StatusStore:
                 "voucher_line": "TEXT",
                 "unit_count": "INTEGER",
                 "rate_rupees": "INTEGER",
+                "remark": "TEXT",
+                "intake_id": "TEXT",
+                "claim_number": "TEXT",
             }
             for name, definition in migrations.items():
                 if name not in columns:
@@ -260,7 +263,7 @@ class StatusStore:
         with self._connect() as db:
             return [self._present(row) for row in db.execute(
                 "SELECT asha_id, month, head, claimed_amount, approved_amount, "
-                "stage, stage_date, source, voucher_line, unit_count, rate_rupees "
+                "stage, stage_date, remark, source, voucher_line, unit_count, rate_rupees "
                 "FROM officer_status WHERE asha_id = ? "
                 "ORDER BY id DESC",
                 (asha_id.upper(),),
@@ -308,9 +311,72 @@ class StatusStore:
         with self._connect() as db:
             row = db.execute(
                 "SELECT asha_id, month, head, claimed_amount, approved_amount, "
-                "stage, stage_date, source, voucher_line, unit_count, rate_rupees "
+                "stage, stage_date, remark, source, voucher_line, unit_count, rate_rupees "
                 "FROM officer_status "
                 "WHERE head = ? AND month = ? AND asha_id = ? ORDER BY id DESC LIMIT 1",
                 (head, month, asha_id),
             ).fetchone()
         return self._present(row) if row else None
+
+    # --- Officer flow: MOIC decision and payment officer funding record -----------------
+
+    _ROW_COLUMNS = (
+        "id, asha_id, month, head, claimed_amount, approved_amount, stage, stage_date, "
+        "remark, intake_id, claim_number, source, voucher_line, unit_count, rate_rupees"
+    )
+
+    def rows_with_id(self) -> list[dict]:
+        with self._connect() as db:
+            rows = db.execute(
+                f"SELECT {self._ROW_COLUMNS} FROM officer_status ORDER BY id"
+            ).fetchall()
+        return [{"id": row["id"], **self._present(row)} for row in rows]
+
+    def get_row(self, row_id: int) -> dict | None:
+        with self._connect() as db:
+            row = db.execute(
+                f"SELECT {self._ROW_COLUMNS} FROM officer_status WHERE id = ?", (row_id,)
+            ).fetchone()
+        return {"id": row["id"], **self._present(row)} if row else None
+
+    def advance(
+        self, row_id: int, *, expected_stage: str, new_stage: str, stage_date: str,
+        remark: str, approved_amount: int | None = None,
+    ) -> dict:
+        """Move one row to its next stage, only if it is still in `expected_stage`."""
+        if new_stage not in self.stages:
+            raise ValueError(f"unknown stage: {new_stage}")
+        sets, params = "stage = ?, stage_date = ?, remark = ?", [new_stage, stage_date, remark]
+        if approved_amount is not None:
+            sets += ", approved_amount = ?"
+            params.append(approved_amount)
+        with self._connect() as db:
+            changed = db.execute(
+                f"UPDATE officer_status SET {sets} WHERE id = ? AND stage = ?",
+                (*params, row_id, expected_stage),
+            ).rowcount
+        if not changed:
+            raise ValueError("this payment is no longer in the stage you expected")
+        return self.get_row(row_id)
+
+    def add_photo_rows(
+        self, asha_id: str, month: str, lines: list[tuple[str, int, int]], *,
+        intake_id: str, claim_number: str, stage_date: str,
+    ) -> int:
+        """Rows from a confirmed photo form. Each is (head, claimed rupees, count). They start at
+        `moic_pending`: the amount is computed by the rate rules, never read from the photo."""
+        with self._connect() as db:
+            have = db.execute(
+                "SELECT 1 FROM officer_status WHERE claim_number = ? LIMIT 1", (claim_number,)
+            ).fetchone()
+            if have:
+                return 0
+            db.executemany(
+                "INSERT INTO officer_status (asha_id, month, head, claimed_amount, approved_amount, "
+                "stage, stage_date, remark, intake_id, claim_number) "
+                "VALUES (?, ?, ?, ?, ?, 'moic_pending', ?, ?, ?, ?)",
+                [(asha_id, month, head, amount, amount, stage_date,
+                  f"From photo form, {count} done", intake_id, claim_number)
+                 for head, amount, count in lines],
+            )
+        return len(lines)

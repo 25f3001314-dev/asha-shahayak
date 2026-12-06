@@ -30,10 +30,10 @@ async def sign_in(client, username):
 
 
 async def csrf_of(client) -> str:
-    page = await client.get("/dashboard")
+    page = await client.get("/dashboard/approvals")
     assert page.status_code == 200
     found = CSRF_FIELD.search(page.text)
-    assert found, "dashboard page has no CSRF token"
+    assert found, "approvals page has no CSRF token"
     return found.group(1)
 
 
@@ -54,8 +54,7 @@ async def test_token_in_the_url_is_not_accepted_for_uploads(client):
 
 async def test_the_shared_token_still_works_as_a_header(client):
     page = await client.get("/dashboard", headers=OFFICER)
-    assert page.status_code == 200
-    assert "shared officer token" in page.text  # the page tells the officer to move off it
+    assert page.status_code == 303  # the old page is gone; a valid token is still accepted
 
 
 async def test_wrong_or_empty_shared_token_is_rejected(tmp_path):
@@ -92,9 +91,9 @@ async def test_shared_token_can_be_switched_off(tmp_path):
 
 
 async def test_dashboard_html_contains_no_secret_and_no_token_url(client, make_user):
-    username = make_user(Role.BCPM)
+    username = make_user(Role.MOIC)
     await sign_in(client, username)
-    page = await client.get("/dashboard")
+    page = await client.get("/dashboard/approvals")
     assert page.status_code == 200
     assert "test-officer-token" not in page.text
     assert "token=" not in page.text
@@ -104,21 +103,21 @@ async def test_dashboard_html_contains_no_secret_and_no_token_url(client, make_u
 
 
 async def test_forms_post_to_clean_urls(client, make_user):
-    username = make_user(Role.BCPM)
+    username = make_user(Role.MOIC)
     await sign_in(client, username)
-    page = (await client.get("/dashboard")).text
+    page = (await client.get("/dashboard/approvals")).text
     actions = re.findall(r'action="([^"]+)"', page)
     assert actions and all("?" not in action for action in actions)
 
 
 # --- sign in with a cookie --------------------------------------------------------------
 async def test_login_sets_a_locked_down_cookie(client, make_user):
-    username = make_user(Role.BCPM)
+    username = make_user(Role.MOIC)
     response = await client.post(
         "/dashboard/login", data={"username": username, "password": TEST_PASSWORD}
     )
     cookie = response.headers["set-cookie"].lower()
-    assert response.headers["location"] == "/dashboard"
+    assert response.headers["location"] == "/dashboard/approvals"
     assert "httponly" in cookie and "samesite=strict" in cookie and "path=/dashboard" in cookie
     assert response.headers["cache-control"].startswith("no-store")
 
@@ -147,7 +146,7 @@ async def test_cookie_is_secure_by_default(tmp_path, make_user):
 
 
 async def test_bad_login_shows_one_generic_error(client, make_user):
-    username = make_user(Role.BCPM)
+    username = make_user(Role.MOIC)
     wrong = await client.post("/dashboard/login", data={"username": username, "password": "no no no no no"})
     unknown = await client.post("/dashboard/login", data={"username": "ghost", "password": "no no no no no"})
     assert wrong.status_code == unknown.status_code == 401
@@ -163,15 +162,15 @@ async def test_unauthenticated_dashboard_shows_the_sign_in_form(client):
 
 
 async def test_signed_in_user_sees_the_dashboard_and_a_sign_out_button(client, make_user):
-    username = make_user(Role.BCPM)
+    username = make_user(Role.MOIC)
     await sign_in(client, username)
-    page = await client.get("/dashboard")
+    page = await client.get("/dashboard/approvals")
     assert page.status_code == 200
     assert username in page.text and "/dashboard/logout" in page.text
 
 
 async def test_logout_revokes_the_session_server_side(client, settings, make_user):
-    username = make_user(Role.BCPM)
+    username = make_user(Role.MOIC)
     await sign_in(client, username)
     token = await csrf_of(client)
     saved_cookie = client.cookies.get("asha_dashboard")
@@ -186,7 +185,7 @@ async def test_logout_revokes_the_session_server_side(client, settings, make_use
 
 # --- CSRF ---------------------------------------------------------------------------------
 async def test_cookie_post_without_csrf_token_is_refused(client, make_user):
-    username = make_user(Role.BCPM)
+    username = make_user(Role.MOIC)
     await sign_in(client, username)
     response = await client.post("/dashboard/registry/reset", data={"asha_id": "ASHA-1"})
     assert response.status_code == 403
@@ -194,7 +193,7 @@ async def test_cookie_post_without_csrf_token_is_refused(client, make_user):
 
 
 async def test_cookie_post_with_wrong_csrf_token_is_refused(client, make_user):
-    username = make_user(Role.BCPM)
+    username = make_user(Role.MOIC)
     await sign_in(client, username)
     response = await client.post(
         "/dashboard/registry/reset", data={"asha_id": "ASHA-1", "csrf_token": "0" * 64}
@@ -206,7 +205,7 @@ async def test_cookie_post_with_valid_csrf_token_goes_through(client, settings, 
     from asha_shahayak.registry import AshaRegistry
 
     AshaRegistry(settings.database_path, settings.session_salt).import_csv(REGISTRY_CSV)
-    username = make_user(Role.BCPM)
+    username = make_user(Role.MOIC)
     await sign_in(client, username)
     token = await csrf_of(client)
     response = await client.post(
@@ -216,7 +215,7 @@ async def test_cookie_post_with_valid_csrf_token_goes_through(client, settings, 
 
 
 async def test_csrf_token_from_another_session_is_refused(client, settings, make_user):
-    username = make_user(Role.BCPM)
+    username = make_user(Role.MOIC)
     await sign_in(client, username)
     first_token = await csrf_of(client)
     await sign_in(client, username)  # a new session, so a new CSRF token
@@ -247,8 +246,8 @@ async def test_roles_without_dashboard_permission_are_forbidden(client, make_use
 
 
 async def test_bearer_token_from_a_block_officer_opens_the_dashboard(client, make_user, bearer):
-    headers = await bearer(make_user(Role.BCPM))
-    assert (await client.get("/dashboard", headers=headers)).status_code == 200
+    headers = await bearer(make_user(Role.MOIC))
+    assert (await client.get("/dashboard/approvals", headers=headers)).status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -287,7 +286,7 @@ async def test_missing_file_is_a_clear_error(client):
 
 # --- audit trail ---------------------------------------------------------------------------
 async def test_officer_actions_are_audited_with_who_and_what(client, settings, make_user):
-    username = make_user(Role.BCPM)
+    username = make_user(Role.MOIC)
     await sign_in(client, username)
     token = await csrf_of(client)
     await client.post(
@@ -323,16 +322,16 @@ async def test_login_page_and_dashboard_are_named_the_moic_portal(client, make_u
     login = await client.get("/dashboard/login")
     assert "<title>Sign in - MOIC Portal</title>" in login.text and "<h1>MOIC Portal</h1>" in login.text
     await sign_in(client, make_user(Role.MOIC))
-    page = await client.get("/dashboard")
-    assert "<title>MOIC Portal</title>" in page.text and "<h1>MOIC Portal</h1>" in page.text
+    page = await client.get("/dashboard/approvals")
+    assert "चिकित्सा अधिकारी प्रभारी (MOIC) पोर्टल" in page.text
     assert "Block Officer" not in login.text + page.text and "Block officer" not in login.text + page.text
 
 
-@pytest.mark.parametrize("role", [Role.MOIC, Role.BCPM])
+@pytest.mark.parametrize("role", [Role.MOIC])
 async def test_moic_and_bcpm_can_sign_in_open_the_portal_payments_and_upload(client, make_user, role):
     username = make_user(role, state_code="ZZ", district_code="D1", block_code="B1")
-    assert (await sign_in(client, username)).headers["location"] == "/dashboard"
-    assert (await client.get("/dashboard")).status_code == 200
+    assert (await sign_in(client, username)).headers["location"] == "/dashboard/approvals"
+    assert (await client.get("/dashboard/approvals")).status_code == 200
     assert (await client.get("/dashboard/payments")).status_code == 200
     token = await csrf_of(client)
     no_csrf = await client.post("/dashboard/registry", files={"file": ("r.csv", REGISTRY_CSV, "text/csv")})

@@ -134,7 +134,7 @@ def test_sample_rate_is_invisible_without_demo_flag_and_period_bound(db):
     assert hidden == {}
     assert demo["a5"] == ("immunization", 10_000)
     assert "a5" in demo_labels
-    assert partial == {}
+    assert "a5" not in partial  # A5 is bound to March; the always-on form demo rows are separate
 
 
 async def test_moic_photo_review_page_requires_signin_and_loads(client, make_user, bearer):

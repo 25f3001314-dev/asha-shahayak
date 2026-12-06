@@ -101,6 +101,9 @@ class Settings(BaseSettings):
     # The chat demo (/chat, /api/text, /api/voice, /api/health) is off unless enabled,
     # and even then every call needs a signed-in user with the chat permission.
     demo_enabled: bool = False
+    # Demo only: with demo_enabled, let /chat work with no sign-in (as a guest that may look up any
+    # ASHA ID). Set by `demo-up`. Never turn this on where the data is real.
+    demo_open_chat: bool = False
     # Opt-in sign-in prefill for a demo. Used only when demo_enabled is true AND the named user
     # exists as an active account in the demo state ZZ (see demo_login.py). Never set these on
     # a real deployment.

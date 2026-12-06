@@ -20,6 +20,7 @@ from asha_shahayak.auth.permissions import Permission
 from asha_shahayak.auth.principal import Principal
 from asha_shahayak.auth.routes import router as auth_router
 from asha_shahayak.config import Settings, get_settings
+from asha_shahayak.db.enums import Role
 from asha_shahayak.audio import to_wav_16k
 from asha_shahayak.factset import FactSet
 from asha_shahayak.middleware import RequestContextMiddleware
@@ -239,6 +240,12 @@ def payment_status_reply(asha_id: str) -> tuple[str, FactSet]:
             lines.append(
                 f"{month} में {head} के {amount} रुपये{on_date} आपको मिल चुके हैं।"
             )
+        elif stage == "rejected":
+            reason = str(row.get("remark") or "").strip()
+            lines.append(
+                f"{month} में {head} का दावा MOIC ने अस्वीकृत कर दिया है"
+                + (f" (कारण: {reason})।" if reason else "।")
+            )
         elif stage == "bam_pending":
             pending_total += amount
             lines.append(
@@ -306,6 +313,32 @@ def extract_asha_id(text: str, known_ids: set[str]) -> tuple[str | None, str]:
     return None, text
 
 
+DEMO_PLACEHOLDER_NAME = "(चैट से जोड़ी गई ASHA)"
+
+
+def _auto_register_demo_asha(asha_id: str) -> bool:
+    import zlib
+
+    from asha_shahayak.db.engine import session_scope
+    from asha_shahayak.db.models import Worker
+
+    if not settings.session_salt or not re.fullmatch(r"ASHA-[A-Z0-9_-]{1,24}", asha_id):
+        return False
+    phone = f"99{zlib.crc32(asha_id.encode()) % 10**10:010d}"
+    try:
+        AshaRegistry(settings.database_path, settings.session_salt).import_csv(
+            f"asha_id,phone_number\n{asha_id},{phone}\n".encode()
+        )
+        with session_scope(settings) as db:
+            if db.query(Worker).filter(Worker.asha_id == asha_id).first() is None:
+                db.add(Worker(asha_id=asha_id, full_name=DEMO_PLACEHOLDER_NAME, state_code="ZZ",
+                              registration_status="registered"))
+    except Exception:
+        logger.exception("demo auto-registration failed")
+        return False
+    return True
+
+
 def bot_response(
     text: str,
     receipt_id: str,
@@ -319,6 +352,10 @@ def bot_response(
     sender = f"demo-{session_id}" if session_id else "local-demo"
     known_ids = AshaRegistry(settings.database_path, settings.session_salt).ids()
     requested_id, remaining = extract_asha_id(text, known_ids)
+    if requested_id and requested_id not in known_ids and not locked_asha_id and settings.demo_open_chat:
+        # Open demo only: naming a new ASHA ID in the chat adds her, so nobody has to pre-register.
+        if _auto_register_demo_asha(requested_id):
+            known_ids = AshaRegistry(settings.database_path, settings.session_salt).ids()
 
     if locked_asha_id:
         selected = locked_asha_id
@@ -346,6 +383,9 @@ def bot_response(
     else:
         selected = requested_id
         set_selected_asha_id(session_id, requested_id)
+        if settings.demo_open_chat:
+            # The open demo chat has no phone: link this chat to the ASHA so a photo or "हाँ" works.
+            AshaRegistry(settings.database_path, settings.session_salt).bind_open_demo_chat(requested_id, sender)
         if not remaining:
             reply = (
                 f"ASHA ID {selected} चुन ली गई है। "
@@ -504,7 +544,23 @@ def _database_counts() -> dict[str, int | None]:
 
 
 _demo_only = [Depends(require_demo_enabled)]
-_chat_user = Depends(require_permission(Permission.CHAT_USE))
+_strict_chat_user = require_permission(Permission.CHAT_USE)
+
+
+async def _chat_principal(request: Request, config: Settings = Depends(get_settings)) -> Principal:
+    """A signed-in chat user; or, only in the open demo (ASHA_DEMO_OPEN_CHAT), a guest."""
+    if config.demo_enabled and config.demo_open_chat:
+        principal = await authenticate_request(request, config)
+        if principal is not None and principal.has(Permission.CHAT_USE):
+            return principal
+        return Principal(
+            username="demo-guest", role=Role.ASHA, auth_method="demo_guest",
+            permissions=frozenset({Permission.CHAT_USE, Permission.CHAT_ANY_WORKER}),
+        )
+    return await _strict_chat_user(request, config)
+
+
+_chat_user = Depends(_chat_principal)
 
 
 def _locked_asha_id(principal: Principal) -> str | None:
@@ -538,9 +594,11 @@ async def health(
     """Anonymous callers learn only that the server is up. Nothing here reveals the
     database location; counts and configuration flags need the health-detail permission."""
     principal = await authenticate_request(request, config)
+    has_key = bool(settings.sarvam_api_key)
+    if principal is None and config.demo_open_chat:
+        return {"ok": True, "open_chat": True, "voice_transcription": has_key, "voice_reply": has_key}
     if principal is None:
         return {"ok": True}
-    has_key = bool(settings.sarvam_api_key)
     body: dict[str, Any] = {"ok": True}
     if principal.has(Permission.CHAT_USE):
         body.update(voice_transcription=has_key, voice_reply=has_key)
@@ -583,6 +641,73 @@ def _voice_failure(receipt_id: str, error: VoiceError) -> dict[str, Any]:
         "error_code": error.code,
         "error": VOICE_MESSAGES.get(error.code, VOICE_ERROR),
     }
+
+
+MAX_PHOTO_BYTES = 8 * 1024 * 1024
+
+
+class _UploadedMedia:
+    """Stands in for the WhatsApp media download: the bytes already arrived in the request."""
+
+    def __init__(self, content: bytes, mime: str) -> None:
+        self._content, self._mime = content, mime
+
+    async def download_document(self, media_id: str) -> tuple[bytes, str]:
+        return self._content, self._mime
+
+
+def _sniff_photo(data: bytes) -> str | None:
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:5] == b"%PDF-":
+        return "application/pdf"
+    return None
+
+
+@router.post("/api/photo", include_in_schema=False, dependencies=_demo_only)
+async def photo_message(request: Request, principal: Principal = _chat_user) -> dict[str, Any]:
+    """The web chat's version of sending a form photo on WhatsApp: same OCR, same rules,
+    same confirm-with-हाँ step. The sender is this chat session, bound by sending an ASHA ID."""
+    from asha_shahayak.claims_intake.service import process_photo_document
+
+    content = await request.body()
+    if not content:
+        raise HTTPException(status_code=400, detail="फ़ोटो खाली है।")
+    if len(content) > MAX_PHOTO_BYTES:
+        raise HTTPException(status_code=413, detail="फ़ोटो बहुत बड़ी है (8 MB तक)।")
+    mime = _sniff_photo(content)
+    if mime is None:
+        raise HTTPException(status_code=415, detail="कृपया JPG, PNG या PDF भेजें।")
+    session_id = _scoped_session(principal, session_id_from(request))
+    receipt_id, _dup = save_demo_message({"type": "image", "content_type": mime})
+    replies: list[str] = []
+    if settings.demo_open_chat:
+        # Open demo: the ASHA ID typed earlier in this chat is all the "login" there is.
+        chosen = get_selected_asha_id(session_id)
+        registry = AshaRegistry(settings.database_path, settings.session_salt)
+        if chosen is None or registry.resolve_sender(f"demo-{session_id}") is None:
+            if chosen is None or not registry.bind_open_demo_chat(chosen, f"demo-{session_id}"):
+                return {"ok": True, "kind": "photo", "receipt_id": receipt_id,
+                        "replies": ["पहले अपनी ASHA ID लिखकर भेजें, जैसे ASHA-106। फिर फ़ोटो भेजें।"]}
+
+    async def collect(text: str) -> None:
+        replies.append(text)
+
+    try:
+        await process_photo_document(
+            {"from": f"demo-{session_id}", "type": "image", "id": f"web-{receipt_id}", "image": {"id": "upload"}},
+            settings,
+            _UploadedMedia(content, mime),
+            receipt_id,
+            reply=collect,
+        )
+    except Exception:
+        logger.exception("photo intake crashed")
+        replies.append("फ़ोटो पढ़ते समय दिक्कत आई। कृपया दोबारा कोशिश करें।")
+    # The first line is only "got it, reading"; the useful answer is the last one.
+    return {"ok": True, "kind": "photo", "receipt_id": receipt_id, "replies": replies or ["फ़ोटो मिल गई।"]}
 
 
 @router.post("/api/voice", dependencies=_demo_only)

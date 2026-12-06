@@ -18,49 +18,34 @@ def test_no_block_officer_wording_in_templates_or_python_strings():
         assert not pattern.search(path.read_text(encoding="utf-8")), path.name
 
 
-async def test_the_portal_is_short_and_keeps_its_controls(client, make_user):
+async def test_the_old_portal_page_is_gone_and_officers_land_on_approvals(client, make_user):
     await sign_in(client, make_user(Role.MOIC))
-    text = (await client.get("/dashboard")).text
-    for gone in ("Block Officer", "Updates automatically", "How this works", "ASHA records, officer status updates"):
-        assert gone not in text
-    assert "<h1>MOIC Portal</h1>" in text and "चिकित्सा अधिकारी प्रभारी (MOIC) पोर्टल" in text
-    assert "updated <span" in text and "Sign out" in text and CSRF_FIELD.search(text)
-    assert 'action="/dashboard/data"' in text and 'action="/dashboard/registry/reset"' in text
-    assert text.count("<summary>CSV format</summary>") == 1
-    assert text.count("No entries yet") == 4
-    visible = re.sub(r"<(script|style)\b.*?</\1>", "", text, flags=re.S)
-    visible = re.sub(r"<[^>]+>", " ", visible)
-    assert len(visible.split()) < 450, "the portal copy has grown again"
+    gone = await client.get("/dashboard")
+    assert gone.status_code == 303 and gone.headers["location"] == "/dashboard/approvals"
+    assert not (TEMPLATES / "dashboard.html").exists()
+    text = (await client.get("/dashboard/approvals")).text
+    assert "चिकित्सा अधिकारी प्रभारी (MOIC) पोर्टल" in text and "Sign out" in text and CSRF_FIELD.search(text)
+    assert "Block Officer" not in text and "No entries yet" not in text
 
 
-async def test_warnings_show_only_when_actionable(client, make_user):
+async def test_a_voucher_upload_stays_a_claim_never_an_approval(client, make_user, settings):
+    from urllib.parse import unquote_plus
+
+    from asha_shahayak.status import StatusStore
+
     await sign_in(client, make_user(Role.MOIC))
-    assert 'class="warning"' not in (await client.get("/dashboard")).text  # salt is set in tests
-
-
-def test_the_voucher_samples_are_linked_and_match_the_files():
-    html = (TEMPLATES / "dashboard.html").read_text(encoding="utf-8")
-    for name in ("voucher_example", "voucher_template"):
-        link = re.search(r'download="%s.csv" href="data:text/csv;charset=utf-8,([^"]*)"' % name, html)
-        assert link, name
-        assert urllib.parse.unquote(link.group(1)) == (ROOT / "docs/samples" / f"{name}.csv").read_text(encoding="utf-8")
-    assert "fictional" in html and "not an approved or paid amount" in html
-    assert "does not verify rates" in html
-
-
-async def test_a_voucher_upload_goes_through_the_portal_and_is_labelled_a_claim(client, make_user):
-    await sign_in(client, make_user(Role.MOIC))
-    token = CSRF_FIELD.search((await client.get("/dashboard")).text).group(1)
+    token = CSRF_FIELD.search((await client.get("/dashboard/approvals")).text).group(1)
     sample = (ROOT / "docs/samples/voucher_example.csv").read_bytes()
     response = await client.post(
         "/dashboard/status", data={"csrf_token": token}, files={"file": ("v.csv", sample, "text/csv")}
     )
-    assert response.status_code == 200 and "3 status rows stored" in response.text
-    assert "voucher claim, rate 11 x 4, not verified" in response.text and "rate 33 x 1" in response.text
-    assert "paid" not in re.sub(r"<script.*?</script>|<style.*?</style>|<details.*?</details>", "", response.text, flags=re.S).lower().replace("unpaid", "")
+    assert response.status_code == 303 and "3 status rows stored" in unquote_plus(response.headers["location"])
+    rows = StatusStore(settings.database_path).all()
+    assert len(rows) == 3 and all(r["approved_amount"] is None and r["stage"] != "paid" for r in rows)
     bad = sample.replace(b",44,anm", b",45,anm")
     rejected = await client.post(
         "/dashboard/status", data={"csrf_token": token}, files={"file": ("v.csv", bad, "text/csv")}
     )
-    assert "CSV error:" in rejected.text and "row 2" in rejected.text
-    assert "3 ASHAs" not in rejected.text and "voucher claim, rate 11 x 4" in rejected.text  # data unchanged
+    message = unquote_plus(rejected.headers["location"])
+    assert "CSV error:" in message and "row 2" in message
+    assert len(StatusStore(settings.database_path).all()) == 3  # data unchanged

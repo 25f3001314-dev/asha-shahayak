@@ -147,3 +147,127 @@ async def test_explicit_yes_builds_monthly_claim_through_existing_claim_service(
         assert activity.evidence_ref.startswith("photo-intake:")
         assert claim.period_year == 2026 and claim.period_month == 3
         assert claim.calculated_amount_paise == 20_000
+    from asha_shahayak.status import StatusStore
+
+    rows = StatusStore(settings.database_path).rows_with_id()
+    assert len(rows) == 1 and rows[0]["stage"] == "moic_pending" and rows[0]["month"] == "march"
+    assert rows[0]["claimed_amount"] == 200 and rows[0]["intake_id"] and rows[0]["claim_number"]
+
+
+async def test_printed_form_rows_match_by_serial_number_in_demo_mode(tmp_path, monkeypatch):
+    """The paper form has no codes: in demo mode serials 1-9 resolve to demo rates, and blank
+    program / BCPM columns do not block it; serials beyond 9 are still refused."""
+    import asha_shahayak.claims_intake.service as service
+
+    settings = _settings(tmp_path)
+    _prepare(settings)
+    rows = [
+        ActivityRow(sequence=1, activity="ग्राम स्वास्थ्य पोषण दिवस में ...", incentive_per_unit_rupees=Decimal("200"),
+                    monthly_quantity=2, asha_total_rupees=Decimal("400")),
+        ActivityRow(sequence=9, incentive_per_unit_rupees=Decimal("100"), monthly_quantity=3,
+                    asha_total_rupees=Decimal("300")),
+    ]
+    extraction = _extraction().model_copy(update={"rows": rows})
+    monkeypatch.setattr(service, "get_document_reader", lambda _s: MockDocumentReader(extraction))
+
+    async def quiet(*a, **k):
+        return None
+
+    monkeypatch.setattr(service, "_send_reply", quiet)
+    monkeypatch.setattr(service, "_deliver_notices", quiet)
+    assert await process_photo_document(
+        {"from": SENDER, "type": "image", "id": "wamid-form", "image": {"id": "media-1"}},
+        settings, FakeMediaClient(), "R1",
+    )
+    reply = confirm_latest_photo("हाँ", SENDER, settings, True)
+    assert "पुष्टि दर्ज हुई" in reply, reply
+    with session_scope(settings) as db:
+        assert db.query(Claim).one().calculated_amount_paise == 70_000
+
+    bad = _extraction().model_copy(update={"rows": [
+        ActivityRow(sequence=30, incentive_per_unit_rupees=Decimal("100"), monthly_quantity=1,
+                    asha_total_rupees=Decimal("100"))]})
+    from asha_shahayak.claims_intake.rates import resolve_activity_rates
+    from asha_shahayak.claims_intake.validation import validate_extraction
+
+    with session_scope(settings) as db:
+        from asha_shahayak.db.models import Worker
+        w = db.query(Worker).one()
+        rates, demo = resolve_activity_rates(db, w, year=2026, month=3, settings=settings)
+        result = validate_extraction(bad, expected_asha_id="ASHA-101", expected_asha_name="Test Worker",
+                                     activity_rates=rates, demo_labels=demo)
+    assert result.status == "incomplete"
+
+
+def test_untouched_printed_rows_are_ignored_but_a_blank_form_is_not_a_claim():
+    from asha_shahayak.claims_intake.validation import validate_extraction
+
+    blank = ActivityRow(sequence=2, incentive_per_unit_rupees=Decimal("150"))
+    filled = ActivityRow(sequence=5, program="Health", activity="A5", incentive_per_unit_rupees=Decimal("100"),
+                         monthly_quantity=2, asha_total_rupees=Decimal("200"), bcpm_total_rupees=Decimal("200"))
+    rates = {"a5": ("immunization", 10_000)}
+    ok = validate_extraction(_extraction().model_copy(update={"rows": [blank, filled, blank]}),
+                             expected_asha_id="ASHA-101", expected_asha_name="Test Worker", activity_rates=rates)
+    assert ok.status == "ok" and len(ok.lines) == 1
+    empty = validate_extraction(_extraction().model_copy(update={"rows": [blank, blank]}),
+                                expected_asha_id="ASHA-101", expected_asha_name="Test Worker", activity_rates=rates)
+    assert empty.status == "incomplete" and "rows" in empty.missing_fields
+
+
+async def test_the_reply_shows_what_was_read_and_which_row_failed(tmp_path, monkeypatch):
+    import asha_shahayak.claims_intake.service as service
+
+    settings = _settings(tmp_path)
+    _prepare(settings)
+    rows = [
+        ActivityRow(sequence=1, incentive_per_unit_rupees=Decimal("200"), monthly_quantity=2,
+                    asha_total_rupees=Decimal("400")),
+        ActivityRow(sequence=30, incentive_per_unit_rupees=Decimal("100"), monthly_quantity=3,
+                    asha_total_rupees=Decimal("300")),
+    ]
+    monkeypatch.setattr(service, "get_document_reader",
+                        lambda _s: MockDocumentReader(_extraction().model_copy(update={"rows": rows})))
+    said: list[str] = []
+
+    async def collect(text):
+        said.append(text)
+
+    await process_photo_document(
+        {"from": SENDER, "type": "image", "id": "wamid-x", "image": {"id": "media-1"}},
+        settings, FakeMediaClient(), "R1", reply=collect,
+    )
+    text = "\n".join(said)
+    assert "क्रम 30" in text and "दर/मैपिंग उपलब्ध नहीं" in text and "क्रम 1:" not in said[-1]
+
+    ok_rows = [rows[0]]
+    monkeypatch.setattr(service, "get_document_reader",
+                        lambda _s: MockDocumentReader(_extraction().model_copy(update={"rows": ok_rows})))
+    said.clear()
+    await process_photo_document(
+        {"from": SENDER, "type": "image", "id": "wamid-y", "image": {"id": "media-1"}},
+        settings, FakeMediaClient(), "R2", reply=collect,
+    )
+    assert "क्रम 1: 2 × ₹200 = ₹400" in said[-1] and "हाँ या नहीं" in said[-1]
+
+
+async def test_unclear_form_reply_says_what_the_header_read_and_what_is_missing(tmp_path, monkeypatch):
+    import asha_shahayak.claims_intake.service as service
+
+    settings = _settings(tmp_path)
+    _prepare(settings)
+    blank = ActivityRow(sequence=1, incentive_per_unit_rupees=Decimal("200"))
+    extraction = DocumentExtraction(asha_id=None, asha_name="Test Worker", period_month=None, period_year=2026,
+                                    rows=[blank])
+    monkeypatch.setattr(service, "get_document_reader", lambda _s: MockDocumentReader(extraction))
+    said: list[str] = []
+
+    async def collect(text):
+        said.append(text)
+
+    await process_photo_document(
+        {"from": SENDER, "type": "image", "id": "wamid-z", "image": {"id": "media-1"}},
+        settings, FakeMediaClient(), "R1", reply=collect,
+    )
+    last = said[-1]
+    assert "पढ़ा गया → ID: —, नाम: Test Worker" in last and "कमी:" in last
+    assert "ASHA ID" in last and "माह" in last and "भरी हुई पंक्तियाँ" in last

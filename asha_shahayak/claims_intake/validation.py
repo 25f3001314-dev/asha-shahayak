@@ -82,21 +82,31 @@ def validate_extraction(
     rate_index = {_key(label): value for label, value in activity_rates.items()}
     demo_index = {_key(label) for label in (demo_labels or set())}
     lines: list[ValidatedLine] = []
-    for position, row in enumerate(extraction.rows, 1):
+    # The printed form lists every activity; a row nothing was written on means no work that
+    # month. Only rows with something filled in are checked (and any partly filled row still is).
+    def _untouched(row) -> bool:
+        return all(v in (None, 0) for v in (row.monthly_quantity, row.asha_total_rupees, row.bcpm_total_rupees))
+
+    if extraction.rows and all(_untouched(r) for r in extraction.rows) and "rows" not in missing:
+        missing.append("rows")
+    for position, row in enumerate((r for r in extraction.rows if not _untouched(r)), 1):
         line_flags: list[str] = []
         sequence = row.sequence or position
         label = (row.activity or "").strip()
         program = (row.program or "").strip()
-        if not label:
+        # Demo only: the printed serial number of the paper form identifies the row.
+        seq_key = f"f{sequence}"
+        by_serial = row.sequence is not None and seq_key in demo_index and _key(label) not in rate_index
+        if not label and not by_serial:
             line_flags.append("activity_missing")
             missing.append(f"rows[{position}].activity")
-        if not program:
+        if not program and not by_serial:
             line_flags.append("program_missing")
             missing.append(f"rows[{position}].program")
         if row.monthly_quantity is None or not 1 <= row.monthly_quantity <= 50_000:
             line_flags.append("quantity_missing_or_invalid")
             missing.append(f"rows[{position}].monthly_quantity")
-        match = rate_index.get(_key(label)) if label else None
+        match = rate_index.get(seq_key if by_serial else _key(label)) if (label or by_serial) else None
         activity_type = match[0] if match else None
         rate_paise = match[1] if match else None
         if match is None:
@@ -113,7 +123,7 @@ def validate_extraction(
             missing.append(f"rows[{position}].incentive_per_unit_rupees")
         if row.asha_total_rupees is None:
             missing.append(f"rows[{position}].asha_total_rupees")
-        if row.bcpm_total_rupees is None:
+        if row.bcpm_total_rupees is None and not by_serial:  # the BCPM fills this column later
             missing.append(f"rows[{position}].bcpm_total_rupees")
         if rate_paise is not None and submitted_rate is not None and submitted_rate != rate_paise:
             line_flags.append("unit_rate_mismatch")
@@ -124,7 +134,7 @@ def validate_extraction(
             expected = None
         if expected is not None and asha_total is not None and asha_total != expected:
             line_flags.append("asha_total_mismatch")
-        if expected is not None and bcpm_total is not None and bcpm_total != expected:
+        if expected is not None and bcpm_total is not None and bcpm_total != expected and not by_serial:
             line_flags.append("bcpm_total_mismatch")
         if line_flags:
             flags.extend(line_flags)
@@ -139,7 +149,7 @@ def validate_extraction(
                 asha_total_paise=asha_total,
                 bcpm_total_paise=bcpm_total,
                 expected_total_paise=expected,
-                demo_rate=_key(label) in demo_index,
+                demo_rate=by_serial or _key(label) in demo_index,
                 flags=tuple(dict.fromkeys(line_flags)),
             )
         )

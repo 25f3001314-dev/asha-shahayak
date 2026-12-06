@@ -27,7 +27,14 @@
     textarea{width:100%;box-sizing:border-box;padding:10px;border:1px solid #bbc3d0;border-radius:8px;font:inherit}
     button{align-items:center;border:0;border-radius:50%;display:inline-flex;font-size:1.45rem;height:52px;justify-content:center;margin:8px 6px 0 0;padding:0;width:52px;cursor:pointer}
     #send{background:#128c7e;color:white}.voice{background:#188038;color:white}.stop{background:#d93025;color:white}
-    #uploadBtn{background:#667781;color:white}
+    #photoBtn{background:#667781;color:white}
+    .attach{position:relative;display:inline-block}
+    .menu{position:absolute;bottom:62px;left:0;background:#fff;border-radius:14px;box-shadow:0 4px 18px #0003;padding:8px;z-index:5;min-width:210px}
+    .menu[hidden]{display:none}
+    .menu button{width:100%;height:auto;border-radius:10px;margin:0;padding:10px 12px;font-size:1rem;justify-content:flex-start;gap:12px;background:#fff;color:#172033}
+    .menu button:hover{background:#f0f2f5}
+    .menu i{display:inline-flex}
+    .msg img{display:block;max-width:220px;max-height:260px;border-radius:6px;margin-bottom:4px}
     #speakToggle{background:#667781;color:white}
     #speakToggle.on{background:#1a73e8}
     button:disabled{opacity:.5;cursor:not-allowed}
@@ -60,12 +67,12 @@
     <div><h1>ASHA Shahayak</h1><p id="status">Server से जुड़ रहे हैं...</p></div>
   </header>
   <div class="chat-body">
-  <p class="hint">बोलकर या लिखकर अपनी समस्या भेजिए। पहले अपनी ID बताइए, जैसे “ASHA-106”।</p>
-  <section id="chat" aria-live="polite"><div class="msg bot">नमस्ते। मैं ASHA Shahayak हूँ।<br><small>उदाहरण: ASHA-106, फिर “इसका पेमेंट बताओ”</small></div></section>
+  <p class="hint">बोलकर या लिखकर अपनी समस्या भेजिए। पहले अपनी ID बताइए, जैसे “ASHA-101”।</p>
+  <section id="chat" aria-live="polite"><div class="msg bot">नमस्ते। मैं ASHA Shahayak हूँ।<br><small>उदाहरण: ASHA-101, फिर “इसका पेमेंट बताओ”</small></div></section>
   <form id="loginForm" class="login" hidden>
     <p class="hint">पहले sign in करें। Username और password आपको अपने MOIC पोर्टल के अधिकारी से मिलेंगे।</p>
-    <input id="loginUser" autocomplete="username" autocapitalize="none" placeholder="username" required>
-    <input id="loginPass" type="password" autocomplete="current-password" placeholder="password" required>
+    <input id="loginUser" name="chat-user" autocomplete="off" autocapitalize="none" placeholder="username" required>
+    <input id="loginPass" name="chat-pass" type="password" autocomplete="new-password" placeholder="password" required>
     <button id="loginBtn" type="submit">Sign in</button>
   </form>
   <div class="composer">
@@ -76,8 +83,17 @@
   <div>
     <button id="record" class="voice" type="button" aria-label="Start voice note" title="बोलना शुरू करें">🎙</button>
     <button id="stop" class="stop" type="button" aria-label="Stop and send voice note" title="रोकें और भेजें" disabled>■</button>
-    <button id="uploadBtn" type="button" aria-label="Upload audio file" title="Audio file भेजें">📎</button>
+    <span class="attach"><button id="photoBtn" type="button" aria-label="Attach" aria-haspopup="true" title="फ़ोटो / PDF / audio भेजें"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.1l-9.2 9.2a5.5 5.5 0 01-7.8-7.8l9.2-9.2a3.7 3.7 0 015.2 5.2l-9.2 9.2a1.8 1.8 0 01-2.6-2.6l8.5-8.4"/></svg></button>
+    <div id="attachMenu" class="menu" hidden>
+      <button type="button" id="mCam"><i style="color:#d3396d"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 8a2 2 0 012-2h2l1.5-2h7L17 6h2a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><circle cx="12" cy="13" r="3.5"/></svg></i>कैमरा</button>
+      <button type="button" id="mImg"><i style="color:#7f66ff"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-8 9"/></svg></i>गैलरी (फ़ोटो)</button>
+      <button type="button" id="mDoc"><i style="color:#5157ae"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg></i>दस्तावेज़ (PDF)</button>
+      <button type="button" id="uploadBtn"><i style="color:#e8590c"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg></i>Audio file</button>
+    </div></span>
     <button id="speakToggle" type="button" aria-label="Speak text replies" title="Text के जवाब भी बोलकर सुनाएँ">🔈</button>
+    <input id="cameraFile" type="file" accept="image/*" capture="environment" hidden>
+    <input id="photoFile" type="file" accept="image/*" hidden>
+    <input id="pdfFile" type="file" accept="application/pdf,.pdf" hidden>
     <input id="audioFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm" hidden>
   </div>
   </div>
@@ -91,6 +107,11 @@ const sendBtn = document.querySelector("#send");
 const recordBtn = document.querySelector("#record");
 const stopBtn = document.querySelector("#stop");
 const uploadBtn = document.querySelector("#uploadBtn");
+const photoBtn = document.querySelector("#photoBtn");
+const photoFile = document.querySelector("#photoFile");
+const cameraFile = document.querySelector("#cameraFile");
+const pdfFile = document.querySelector("#pdfFile");
+const attachMenu = document.querySelector("#attachMenu");
 const audioFile = document.querySelector("#audioFile");
 const speakToggle = document.querySelector("#speakToggle");
 
@@ -156,6 +177,7 @@ function clearTokens() {
   try { sessionStorage.removeItem("asha_access"); sessionStorage.removeItem("asha_refresh"); } catch (e) {}
 }
 function showLogin(show) {
+  // The demo chat needs no sign-in. Only a server that still requires one shows the form.
   loginForm.hidden = !show;
   if (show) setStatus("Sign in करें");
 }
@@ -275,6 +297,7 @@ function setBusy(value) {
   busy = value;
   sendBtn.disabled = value;
   uploadBtn.disabled = value;
+  photoBtn.disabled = value;
   recordBtn.disabled = value || !!recorder;
 }
 
@@ -399,6 +422,40 @@ stopBtn.onclick = () => {
   if (recorder && recorder.state === "recording") recorder.stop();
 };
 
+photoBtn.onclick = (e) => { e.stopPropagation(); attachMenu.hidden = !attachMenu.hidden; };
+document.addEventListener("click", () => { attachMenu.hidden = true; });
+document.querySelector("#mCam").onclick = () => cameraFile.click();
+document.querySelector("#mImg").onclick = () => photoFile.click();
+document.querySelector("#mDoc").onclick = () => pdfFile.click();
+
+async function sendForm(file) {
+  if (!file || busy) return;
+  const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+  const bubble = addMessage("user", isPdf ? "📄 " + file.name : "");
+  if (!isPdf) {
+    const img = document.createElement("img");
+    img.src = URL.createObjectURL(file);
+    bubble.prepend(img);
+  }
+  setBusy(true);
+  setStatus("फ़ॉर्म पढ़ा जा रहा है...");
+  try {
+    const data = await api("/api/photo", {method: "POST", headers: {"content-type": isPdf ? "application/pdf" : file.type || "image/jpeg"}, body: file}, 110000);
+    // Skip the "reading..." acknowledgement; show what the form check concluded.
+    const answers = data.replies.length > 1 ? data.replies.slice(1) : data.replies;
+    answers.forEach((r) => addMessage("bot", r + `\nReceipt: ${data.receipt_id}`));
+    setStatus("तैयार");
+  } catch (error) {
+    addMessage("bot error", error.message);
+    setStatus("तैयार");
+  } finally {
+    setBusy(false);
+  }
+}
+for (const input of [cameraFile, photoFile, pdfFile]) {
+  input.onchange = async () => { const f = input.files[0]; input.value = ""; attachMenu.hidden = true; await sendForm(f); };
+}
+
 uploadBtn.onclick = () => { unlockAudio(); audioFile.click(); };
 
 audioFile.onchange = async () => {
@@ -412,7 +469,7 @@ async function checkHealth(attempt = 0) {
   try {
     const data = await api("/api/health", {}, 15000);
     serverReady = true;
-    if (!accessToken) { showLogin(true); return; }
+    if (!accessToken && !data.open_chat) { showLogin(true); return; }
     voiceReady = !!data.voice_transcription;
     const notes = [];
     if (!voiceReady) notes.push("voice के लिए Sarvam key चाहिए");
