@@ -1,0 +1,2 @@
+<?xml version="1.0"?>
+<responses><response><id>X-1</id></response><response><id>X-2</id><claim>C</claim><bogus>1</bogus></response></responses>

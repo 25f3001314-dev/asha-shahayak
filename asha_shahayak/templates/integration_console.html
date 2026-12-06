@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Integration console</title>
+  <style>
+    body { margin:0; color:#172033; background:#f4f7fb; font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+    .shell { width:min(1280px,calc(100% - 32px)); margin:auto; padding:28px 0 48px; }
+    h1 { font-size:1.6rem; margin:0 0 6px; } .muted { color:#667085; }
+    .banner { background:#fff6e0; border:1px solid #f3d38b; border-radius:8px; color:#7a4b00; padding:10px 14px; margin:14px 0; }
+    .table-wrap { overflow-x:auto; background:#fff; border:1px solid #dfe5ee; border-radius:12px; }
+    table { border-collapse:collapse; width:100%; min-width:1100px; }
+    th,td { border-bottom:1px solid #dfe5ee; padding:8px 10px; text-align:left; vertical-align:top; }
+    th { background:#f8fafc; font-size:.8rem; color:#475467; white-space:nowrap; }
+    .tag { display:inline-block; border-radius:99px; padding:1px 9px; font-size:.78rem; font-weight:600; background:#eef2f7; }
+  </style>
+</head>
+<body>
+<div class="shell">
+  <h1>Integration console</h1>
+  <p class="muted">Signed in as {{ signed_in_as }}. Overview only. Configuration, credentials, tests, retries and diagnostics use the API under /api/v1/integration/console. Secret values are never shown.</p>
+  <div class="banner">A connector is shown as connected only after an authorised test is recorded. Answers from the mock server are synthetic and never count.</div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr>
+        <th>Connector Name</th><th>State</th><th>External System</th><th>Integration Mode</th><th>Environment</th>
+        <th>Connection Status</th><th>Authentication Status</th><th>Last Successful Sync</th><th>Last Failure</th>
+        <th>Records Imported</th><th>Records Rejected</th><th>Pending Jobs</th><th>Error Rate</th>
+      </tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td>{{ r.connector_name }}</td><td>{{ r.state }}</td><td>{{ r.external_system }}</td>
+          <td>{{ r.integration_mode }}{% if r.is_synthetic %} <span class="tag">synthetic</span>{% endif %}</td>
+          <td>{{ r.environment or "-" }}</td><td><span class="tag">{{ r.connection_status }}</span></td>
+          <td>{{ r.authentication_status }}</td><td>{{ r.last_successful_sync or "-" }}</td>
+          <td>{{ r.last_failure or "-" }}</td><td>{{ r.records_imported }}</td><td>{{ r.records_rejected }}</td>
+          <td>{{ r.pending_jobs }}</td><td>{{ r.error_rate if r.error_rate is not none else "-" }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="13" class="muted">No connectors yet.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+</body>
+</html>

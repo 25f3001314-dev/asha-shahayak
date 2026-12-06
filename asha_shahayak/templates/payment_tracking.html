@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Payment tracking</title>
+  <style>
+    :root { --ink:#172033; --muted:#667085; --line:#dfe5ee; --surface:#fff; --page:#f4f7fb; --primary:#1769aa; --ok:#176b3a; --bad:#9b1c1c; --warn:#7a4b00; }
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--ink); background:var(--page); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+    .shell { width:min(1180px,calc(100% - 32px)); margin:auto; padding:28px 0 48px; }
+    h1 { font-size:1.7rem; margin:0 0 6px; } h2 { font-size:1.15rem; margin:0 0 12px; } h3 { font-size:1rem; margin:16px 0 8px; }
+    .card { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:18px; }
+    .muted { color:var(--muted); } .small { font-size:.85rem; }
+    .message { background:#e9f8ef; border:1px solid #bce8ca; border-radius:8px; color:var(--ok); padding:10px 14px; margin-bottom:16px; }
+    .message.error { background:#fdecec; border-color:#f4b4b4; color:var(--bad); }
+    .banner { background:#fff6e0; border:1px solid #f3d38b; border-radius:8px; color:var(--warn); padding:10px 14px; margin-bottom:16px; }
+    .tabs a { margin-right:12px; }
+    .table-wrap { overflow-x:auto; } table { border-collapse:collapse; width:100%; min-width:560px; }
+    th,td { border-bottom:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top; }
+    th { background:#f8fafc; font-size:.82rem; color:#475467; white-space:nowrap; }
+    .timeline { list-style:none; margin:12px 0; padding:0 0 0 22px; border-left:3px solid var(--line); }
+    .timeline li { position:relative; margin:0 0 14px; padding:8px 12px; background:#f8fafc; border:1px solid var(--line); border-radius:8px; }
+    .timeline li::before { content:""; position:absolute; left:-31px; top:14px; width:13px; height:13px; border-radius:50%; background:#c9d2df; border:2px solid #fff; }
+    .timeline li.VERIFIED::before { background:var(--ok); } .timeline li.REPORTED::before { background:var(--primary); }
+    .timeline li.NEGATIVE::before { background:var(--bad); } .timeline li.SYNTHETIC::before { background:#d97706; }
+    .timeline li.NEGATIVE { border-color:#f4b4b4; } .timeline li.SYNTHETIC { border-style:dashed; }
+    .tag { display:inline-block; border-radius:99px; padding:1px 9px; font-size:.78rem; font-weight:600; background:#eef2f7; }
+    .tag.synthetic { background:#fde7c4; color:var(--warn); } .tag.real { background:#e0f1e6; color:var(--ok); }
+    .tag.flag { background:#fdecec; color:var(--bad); }
+    dl { display:grid; grid-template-columns:max-content 1fr; gap:2px 14px; margin:6px 0; } dt { color:var(--muted); }
+    form.grievance { display:grid; gap:8px; max-width:560px; } textarea,select,input[type=text] { font:inherit; padding:8px; border:1px solid #c9d2df; border-radius:7px; }
+    button { border:0; border-radius:7px; background:var(--primary); color:#fff; font:inherit; font-weight:600; padding:8px 16px; cursor:pointer; }
+  </style>
+</head>
+<body>
+<div class="shell">
+  <header>
+    <h1>Payment tracking</h1>
+    <p class="muted">{{ signed_in_as }}. Recorded data only. It cannot approve, reject or pay anything.</p>
+    {% if can_sign_out %}<form method="post" action="/dashboard/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Sign out</button></form>{% endif %}
+  </header>
+  {% if message %}<p class="message{% if message_is_error %} error{% endif %}">{{ message }}</p>{% endif %}
+
+{% macro show(value) -%}
+  {%- if value is mapping -%}
+    <dl>{% for k, v in value.items() %}<dt>{{ k }}</dt><dd>{% if v is mapping or (v is iterable and v is not string) %}{{ show(v) }}{% else %}{{ v if v is not none else "UNKNOWN" }}{% endif %}</dd>{% endfor %}</dl>
+  {%- elif value is iterable and value is not string -%}
+    {%- if value and value[0] is mapping -%}
+    <div class="table-wrap"><table><thead><tr>{% for k in value[0].keys() %}<th>{{ k }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for row in value %}<tr>{% for k, v in row.items() %}<td>{% if v is mapping or (v is iterable and v is not string) %}{{ show(v) }}{% else %}{{ v if v is not none else "UNKNOWN" }}{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+    {%- elif value -%}{{ value | join(", ") }}{%- else -%}<span class="muted">None recorded.</span>{%- endif -%}
+  {%- else -%}{{ value if value is not none else "UNKNOWN" }}{%- endif -%}
+{%- endmacro %}
+
+{% if kind == "worker" and worker %}
+  {% if worker.has_demo_data %}<p class="demo-note"><span class="tag synthetic">{{ worker.demo_badge.label }}</span> {{ worker.demo_badge.note }}. यह असली सरकारी रिकॉर्ड नहीं है और इसे भुगतान की पुष्टि नहीं माना जाता।</p>
+  {% elif worker.has_synthetic_data %}<p class="banner">Some records are synthetic demo data, not government records. Never counted as payment.</p>{% endif %}
+  <section class="card">
+    <h2>{{ worker.profile.name }} ({{ worker.profile.asha_id }})</h2>
+    <dl>
+      <dt>State</dt><dd>{{ worker.profile.state_code }}</dd>
+      <dt>Facility</dt><dd>District {{ worker.facility.district_code or "UNKNOWN" }}, block {{ worker.facility.block_code or "UNKNOWN" }}, PHC {{ worker.facility.phc_code or "UNKNOWN" }}, sub-centre {{ worker.facility.subcentre_code or "UNKNOWN" }}</dd>
+      <dt>Reporting period</dt><dd>{{ worker.period }}</dd>
+      <dt>Bank verification</dt><dd>{{ worker.profile.bank_verification_status }}</dd>
+    </dl>
+    <h3>Activity records for {{ worker.period }}</h3>
+    {{ show(worker.activities) }}
+    {% if worker.period_note %}<p class="muted">{{ worker.period_note }}</p>{% endif %}
+  </section>
+
+  {% for claim in worker.claims %}
+  <section class="card">
+    <h2>Claim {{ claim.claim_number }} <span class="muted small">period {{ claim.period }}</span>
+      <span class="tag {{ 'synthetic' if claim.data_origin in ('synthetic','mixed') else 'real' if claim.data_origin == 'real' else '' }}">data: {{ claim.data_origin }}</span>
+      {% if claim.is_demo %}<span class="tag synthetic" title="{{ claim.demo_badge.note }}">{{ claim.demo_badge.label }}</span>{% endif %}
+      {% for f in claim.flags %}<span class="tag flag">{{ f }}</span>{% endfor %}</h2>
+    <dl>
+      <dt>Voucher status</dt><dd>{{ claim.voucher.status }} (source: {{ claim.voucher.source_system }}, changed {{ claim.voucher.status_changed_at }})</dd>
+      <dt>Calculated</dt><dd>{{ claim.amounts.calculated_rupees if claim.amounts.calculated_rupees is not none else "UNKNOWN" }}</dd>
+      <dt>Approved</dt><dd>{{ claim.amounts.approved_rupees if claim.amounts.approved_rupees is not none else "UNKNOWN" }}</dd>
+      <dt>Paid (confirmed)</dt><dd>{{ claim.amounts.paid_rupees if claim.amounts.paid_rupees is not none else "UNKNOWN" }}</dd>
+      <dt>Payment</dt><dd>{{ claim.payment.status }}. {{ claim.payment.note }}</dd>
+      {% if claim.stale %}<dt>Freshness</dt><dd>Data is as of {{ claim.as_of }} and may be out of date.</dd>{% endif %}
+    </dl>
+    {% if claim.partial_payment %}<p class="banner">Partial payment: {{ claim.partial_payment.observed_rupees }} reported against {{ claim.partial_payment.expected_rupees }} expected.</p>{% endif %}
+    <h3>Incentive heads</h3>{{ show(claim.incentive_heads) }}
+    <h3>Timeline</h3>
+    <ol class="timeline">
+    {% for s in claim.stages %}
+      <li class="{{ s.state }}">
+        <strong>{{ s.number }}. {{ s.label }}</strong>
+        <span class="tag">{{ s.status_name }}</span>
+        {% if s.is_synthetic %}<span class="tag synthetic" title="यह डेमो है, उदाहरण के लिए बनाया गया">डेमो डेटा</span>{% endif %}
+        <dl>
+          <dt>Source system</dt><dd>{{ s.source_system or "UNKNOWN" }}{% if s.source_mode %} ({{ s.source_mode }}){% endif %}</dd>
+          <dt>Source time</dt><dd>{{ s.source_timestamp or "UNKNOWN" }}</dd>
+          <dt>Last sync</dt><dd>{{ s.last_sync_at or "UNKNOWN" }}</dd>
+          <dt>Evidence</dt><dd>{{ s.evidence_reference or "UNKNOWN" }}</dd>
+          <dt>Responsible</dt><dd>{{ s.responsible_role }}</dd>
+          <dt>Next action</dt><dd>{{ s.next_action or "not known" }}</dd>
+          {% if s.error_reason %}<dt>Error</dt><dd>{{ s.error_reason }}</dd>{% endif %}
+        </dl>
+        <span class="muted small">{{ s.note }}</span>
+      </li>
+    {% endfor %}
+    </ol>
+  </section>
+  {% endfor %}
+  {% if not worker.claims %}<section class="card"><p class="muted">No claim is on record (UNKNOWN).</p></section>{% endif %}
+
+  <section class="card">
+    <h2>Historical payment statement</h2>{{ show(worker.statement) }}
+  </section>
+
+  <section class="card">
+    <h2>Raise a grievance</h2>
+    <form class="grievance" method="post" action="/dashboard/payments/grievance">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>Claim <select name="claim_id"><option value="">Choose a claim</option>{% for c in worker.claims %}<option value="{{ c.claim_id }}">{{ c.claim_number }} ({{ c.period }})</option>{% endfor %}</select></label>
+      <label>Payment event (optional) <select name="ledger_event_id"><option value="">None</option>{% for c in worker.claims %}{% for s in c.stages if s.ledger_event_id %}<option value="{{ s.ledger_event_id }}">{{ c.claim_number }}: {{ s.label }}</option>{% endfor %}{% endfor %}</select></label>
+      <label>Category <select name="category">{% for k in ["missing_payment","partial_payment","rejected_claim","incorrect_worker_info","bank_validation","delayed_approval","other"] %}<option>{{ k }}</option>{% endfor %}</select></label>
+      <label>What is wrong <textarea name="description" rows="4" maxlength="2000" required></textarea></label>
+      <button type="submit">Submit grievance</button>
+    </form>
+    <h3>Your grievances</h3>{{ show(worker.grievances) }}
+  </section>
+
+{% elif kind == "officer" and officer %}
+  <nav class="tabs card">{% for v in officer_views %}<a href="/dashboard/payments?view={{ v }}">{{ v }}</a>{% endfor %}</nav>
+  <section class="card">
+    <h2>{{ view | upper }} tracking view</h2>
+    <p class="muted">{{ officer.notice }}</p>
+    <p class="muted small">{{ officer.data_origin_note }}</p>
+    {{ show(officer.scope) }}
+  </section>
+  {% if view == "stuck" %}
+  <section class="card"><h2>Stuck claims, oldest first</h2>
+    {% if officer.stuck_claims %}
+    <div class="table-wrap"><table><thead><tr><th>Claim</th><th>ASHA</th><th>Waiting on</th><th>Days</th><th>Since</th><th>Cause (from stored records)</th><th>Usual cycle</th></tr></thead><tbody>
+    {% for r in officer.stuck_claims %}
+      <tr><td>{{ r.claim_number }} <span class="muted small">{{ r.period }}</span>{% if r.is_demo %} <span class="tag synthetic" title="{{ r.demo_badge.note }}">{{ r.demo_badge.label }}</span>{% endif %}</td>
+      <td>{{ r.asha_id }}<br><span class="muted small">{{ r.district_code or "UNKNOWN" }} / {{ r.block_code or "UNKNOWN" }}</span></td>
+      <td>{{ r.waiting_on.label }}<br><span class="muted small">{{ r.waiting_on.label_hi }}</span></td>
+      <td>{{ r.days_at_stage }}</td><td>{{ r.at_stage_since }}<br><span class="muted small">{{ r.evidence }}</span></td>
+      <td>{% if r.cause.code == "UNKNOWN" %}<span class="tag">UNKNOWN</span> {% endif %}{{ r.cause.text }}{% for c in r.other_causes %}<br>{{ c.text }}{% endfor %}</td>
+      <td>{% if r.usual_cycle %}{{ r.usual_cycle.text_hi }} <span class="muted small">({{ r.usual_cycle.certainty_hi }})</span>{% else %}<span class="muted">UNKNOWN</span>{% endif %}</td></tr>
+    {% endfor %}</tbody></table></div>
+    {% else %}<p class="muted">No claim is past its limit. This is based only on the records above.</p>{% endif %}
+  </section>
+  {% endif %}
+  {% for name, value in officer.items() if name not in ("view","read_only","notice","generated_at","scope","data_origin_note") and not (view == "stuck" and name == "stuck_claims") %}
+  <section class="card"><h2>{{ name | replace("_", " ") | capitalize }}</h2>{{ show(value) }}</section>
+  {% endfor %}
+{% endif %}
+</div>
+</body>
+</html>

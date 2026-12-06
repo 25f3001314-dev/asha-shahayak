@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -74,6 +75,26 @@ class IntakeStore:
                 (receipt_id, source, external_message_id, received_at.isoformat(), payload_json),
             )
             return receipt_id, False, received_at
+
+    def redact_payloads_before(self, cutoff: datetime, *, dry_run: bool = False) -> int:
+        """Replace stored message payloads older than `cutoff` with a redaction marker.
+
+        The receipt, external message ID, source, timestamp and status stay, so
+        idempotency and the audit trail are intact; only the message content goes.
+        """
+        where = "received_at < ? AND payload_json NOT LIKE '{\"redacted\"%'"
+        with self._lock, self._connect() as connection:
+            if dry_run:
+                return connection.execute(
+                    f"SELECT COUNT(*) FROM intake_requests WHERE {where}", (cutoff.isoformat(),)
+                ).fetchone()[0]
+            marker = json.dumps(
+                {"redacted": True, "redacted_at": datetime.now(timezone.utc).isoformat()}
+            )
+            return connection.execute(
+                f"UPDATE intake_requests SET payload_json = ? WHERE {where}",
+                (marker, cutoff.isoformat()),
+            ).rowcount
 
     def status_for(self, external_message_id: str) -> str:
         with self._lock, self._connect() as connection:

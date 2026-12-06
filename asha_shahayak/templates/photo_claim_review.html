@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MOIC फोटो दावा समीक्षा</title>
+  <style>
+    :root { --ink:#172033; --muted:#667085; --line:#dfe5ee; --surface:#fff; --page:#f4f7fb; --primary:#1769aa; --danger:#9b1c1c; }
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--ink); background:var(--page); font:15px/1.5 system-ui,sans-serif; }
+    main { width:min(1200px,calc(100% - 28px)); margin:auto; padding:24px 0 48px; }
+    header,.card { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:18px; }
+    header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+    h1,h2,h3,p { margin-top:0; }
+    h1 { font-size:1.55rem; margin-bottom:4px; }
+    h2 { font-size:1.15rem; }
+    .muted { color:var(--muted); }
+    .grid { display:grid; grid-template-columns:minmax(260px,1fr) minmax(320px,1.3fr); gap:18px; }
+    .document { width:100%; min-height:380px; object-fit:contain; background:#f8fafc; border:1px solid var(--line); border-radius:8px; }
+    .table-wrap { overflow-x:auto; }
+    table { border-collapse:collapse; width:100%; min-width:720px; }
+    th,td { border-bottom:1px solid var(--line); padding:9px; text-align:left; vertical-align:top; }
+    th { background:#f8fafc; }
+    .flag,.demo { display:inline-block; border-radius:5px; background:#fff4d6; color:#7a4b00; padding:2px 6px; margin:2px; }
+    .demo { background:#fff0d6; font-weight:700; }
+    .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+    .actions button,.logout button { border:0; border-radius:6px; padding:9px 13px; color:white; background:var(--primary); font:inherit; cursor:pointer; }
+    .actions button.reject { background:var(--danger); }
+    .actions button.return { background:#7a4b00; }
+    input[type=text] { width:min(100%,520px); min-height:40px; padding:8px; border:1px solid #c9d2df; border-radius:6px; }
+    .empty { border:1px dashed var(--line); border-radius:8px; padding:16px; }
+    @media (max-width:760px) { .grid { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>MOIC फोटो दावा समीक्षा</h1><p class="muted">साइन इन: {{ signed_in_as }} · केवल आपके निर्धारित ब्लॉक के दावे</p></div>
+    {% if can_sign_out %}
+    <form class="logout" method="post" action="/dashboard/logout">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit">Sign out</button>
+    </form>
+    {% endif %}
+  </header>
+  {% if items %}
+    {% for item in items %}
+    <article class="card">
+      <h2>दावा {{ item.claim.claim_number }} · {{ item.worker.asha_id }} · {{ "%02d"|format(item.claim.period_month) }}/{{ item.claim.period_year }}</h2>
+      <p class="muted">कुल दावा राशि: ₹{{ "%.2f"|format((item.claim.calculated_amount_paise or 0) / 100) }}</p>
+      {% if item.extraction %}
+      <div class="grid">
+        <section>
+          <h3>मूल फ़ोटो / दस्तावेज़</h3>
+          {% if item.intake.mime_type == "application/pdf" %}
+            <iframe class="document" title="दावे का मूल PDF" src="/dashboard/photo-claims/{{ item.intake.id }}/document"></iframe>
+          {% else %}
+            <img class="document" alt="दावे की मूल फ़ोटो" src="/dashboard/photo-claims/{{ item.intake.id }}/document">
+          {% endif %}
+        </section>
+        <section>
+          <h3>पढ़ा गया विवरण</h3>
+          <p>ASHA: {{ item.extraction.asha_name or "—" }} ({{ item.extraction.asha_id or "—" }})</p>
+          <div class="table-wrap">
+            <table><thead><tr><th>कार्यक्रम / गतिविधि</th><th>माह की संख्या</th><th>प्रति इकाई</th><th>ASHA कुल</th><th>BCPM कुल</th><th>जाँच</th></tr></thead><tbody>
+              {% for row in item.extraction.rows %}
+              <tr>
+                <td>{{ row.program or "—" }} / {{ row.activity or "—" }}</td>
+                <td>{{ row.monthly_quantity if row.monthly_quantity is not none else "—" }}</td>
+                <td>₹{{ row.incentive_per_unit_rupees if row.incentive_per_unit_rupees is not none else "—" }}
+                  {% if loop.index0 < item.validation.get("lines", [])|length and item.validation["lines"][loop.index0].get("demo_rate") %}
+                    <span class="demo">डेमो दर</span>
+                  {% endif %}
+                </td>
+                <td>₹{{ row.asha_total_rupees if row.asha_total_rupees is not none else "—" }}</td>
+                <td>₹{{ row.bcpm_total_rupees if row.bcpm_total_rupees is not none else "—" }}</td>
+                <td>
+                  {% if loop.index0 < item.validation.get("lines", [])|length %}
+                    {% for flag in item.validation["lines"][loop.index0].get("flags", []) %}<span class="flag">⚠ {{ flag }}</span>{% endfor %}
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody></table>
+          </div>
+          {% if item.validation.get("flags") %}
+          <p>{% for flag in item.validation["flags"] %}<span class="flag">⚠ {{ flag }}</span>{% endfor %}</p>
+          {% endif %}
+          {% if item.validation.get("lines")|selectattr("demo_rate")|list %}
+          <p class="demo">डेमो दर — यह आधिकारिक हक़ नहीं है।</p>
+          {% endif %}
+        </section>
+      </div>
+      {% else %}
+      <p class="flag">⚠ सुरक्षित OCR विवरण उपलब्ध नहीं है; निर्णय से पहले मूल दस्तावेज़ और दावे की जाँच करें।</p>
+      {% endif %}
+      <form method="post" action="/dashboard/photo-claims/{{ item.claim.id }}/decision">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="expected_version" value="{{ item.claim.version }}">
+        <label for="reason-{{ item.claim.id }}">कारण (तीनों निर्णयों के लिए अनिवार्य)</label><br>
+        <input id="reason-{{ item.claim.id }}" type="text" name="reason" minlength="1" maxlength="255" required>
+        <div class="actions">
+          <button type="submit" name="decision" value="approve">मंज़ूर</button>
+          <button class="reject" type="submit" name="decision" value="reject">अस्वीकार</button>
+          <button class="return" type="submit" name="decision" value="return">लौटाएँ</button>
+        </div>
+      </form>
+    </article>
+    {% endfor %}
+  {% else %}
+    <p class="empty">अभी MOIC समीक्षा के लिए कोई फोटो दावा उपलब्ध नहीं है।</p>
+  {% endif %}
+</main>
+</body>
+</html>

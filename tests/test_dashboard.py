@@ -11,19 +11,34 @@ from asha_shahayak.whatsapp import reply_for_text
 from seed_demo import seed
 
 
+OFFICER = {"x-officer-token": "test-token"}
+
+
 @pytest.fixture
 def dashboard_settings(tmp_path):
-    settings = Settings(database_path=str(tmp_path / "dashboard.sqlite3"), officer_token="test-token")
+    settings = Settings(
+        database_path=str(tmp_path / "dashboard.sqlite3"),
+        officer_token="test-token",
+        session_salt="test-salt",  # explicit: registry upload needs it, so the test must say so
+        _env_file=None,
+    )
     app.dependency_overrides[get_settings] = lambda: settings
     yield settings
     app.dependency_overrides.clear()
+
+
+def _register_and_bind(settings, asha_id, phone):
+    AshaRegistry(settings.database_path, settings.session_salt).import_csv(
+        f"asha_id,phone_number\n{asha_id},{phone}\n".encode()
+    )
+    reply_for_text(asha_id, "ASHA-bind", settings, phone)
 
 
 @pytest.mark.asyncio
 async def test_dashboard_empty_state_and_token(dashboard_settings):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         denied = await client.get("/dashboard")
-        page = await client.get("/dashboard?token=test-token")
+        page = await client.get("/dashboard", headers=OFFICER)
 
     assert denied.status_code == 401
     assert page.status_code == 200
@@ -34,9 +49,10 @@ async def test_dashboard_empty_state_and_token(dashboard_settings):
 async def test_dashboard_reads_ledger_and_rejects_bad_csv(dashboard_settings):
     Ledger(dashboard_settings.database_path).append({"label": "DEMO", "amount": 100})
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        page = await client.get("/dashboard", headers={"x-officer-token": "test-token"})
+        page = await client.get("/dashboard", headers=OFFICER)
         upload = await client.post(
-            "/dashboard/status?token=test-token",
+            "/dashboard/status",
+            headers=OFFICER,
             files={"file": ("bad.csv", b"activity,month\nvaccination,march", "text/csv")},
         )
 
@@ -48,7 +64,8 @@ async def test_dashboard_reads_ledger_and_rejects_bad_csv(dashboard_settings):
 async def test_dashboard_rejects_bad_month_csv(dashboard_settings):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         upload = await client.post(
-            "/dashboard/status?token=test-token",
+            "/dashboard/status",
+            headers=OFFICER,
             files={
                 "file": (
                     "bad-month.csv",
@@ -65,7 +82,8 @@ async def test_dashboard_rejects_bad_month_csv(dashboard_settings):
 async def test_uploaded_block_csv_is_used_by_whatsapp_reply(dashboard_settings):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         upload = await client.post(
-            "/dashboard/status?token=test-token",
+            "/dashboard/status",
+            headers=OFFICER,
             files={
                 "file": (
                     "block.csv",
@@ -79,31 +97,36 @@ async def test_uploaded_block_csv_is_used_by_whatsapp_reply(dashboard_settings):
         )
 
     assert upload.status_code == 200
-    settings = dashboard_settings.model_copy(update={"session_salt": "test-salt"})
+    _register_and_bind(dashboard_settings, "ASHA-42", "15550000042")
     reply = reply_for_text(
         "vaccination march count 3 amount 250",
         "ASHA-input",
-        settings,
-        "ASHA-42",
+        dashboard_settings,
+        "15550000042",
     )
 
     assert "MOIC approval pending" in reply
     assert "भुगतान हो चुका है" not in reply
 
 
-def test_seeded_demo_dashboard_loads(tmp_path):
+def test_seeded_demo_dashboard_loads(tmp_path, monkeypatch):
     database = tmp_path / "demo.sqlite3"
     seed(str(database))
+    # The app lifespan reads settings from the environment, so point it at this database
+    # (and keep it from writing a stray file in the working directory).
+    monkeypatch.setenv("ASHA_DATABASE_PATH", str(database))
+    monkeypatch.setenv("ASHA_RETENTION_INTERVAL_HOURS", "0")
     app.dependency_overrides[get_settings] = lambda: Settings(
-        database_path=str(database), officer_token="my-local-token"
+        database_path=str(database), officer_token="my-local-token", _env_file=None
     )
     try:
         from fastapi.testclient import TestClient
 
         with TestClient(app) as client:
-            response = client.get("/dashboard?token=my-local-token")
+            response = client.get("/dashboard", headers={"x-officer-token": "my-local-token"})
     finally:
         app.dependency_overrides.clear()
+        get_settings.cache_clear()
 
     assert response.status_code == 200
     assert "DEMO-complaint-1" in response.text
@@ -133,9 +156,11 @@ async def test_local_demo_reads_dashboard_uploaded_status(dashboard_settings, mo
     from demo_test_bot import main as demo_main
 
     monkeypatch.setattr(demo_main, "settings", dashboard_settings)
+    monkeypatch.setattr(demo_main, "selected_asha_id", None)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         upload = await client.post(
-            "/dashboard/status?token=test-token",
+            "/dashboard/status",
+            headers=OFFICER,
             files={
                 "file": (
                     "block.csv",
@@ -149,6 +174,11 @@ async def test_local_demo_reads_dashboard_uploaded_status(dashboard_settings, mo
         )
 
     assert upload.status_code == 200
+    # The demo user must identify as a registered worker before any record is shown.
+    AshaRegistry(dashboard_settings.database_path, dashboard_settings.session_salt).import_csv(
+        b"asha_id,phone_number\nASHA-42,15550000042\n"
+    )
+    demo_main.bot_response("ASHA-42", "ASHA-demo-select")
     result = demo_main.bot_response(
         "vaccination march count 3 amount 250",
         "ASHA-demo-test",
@@ -160,7 +190,8 @@ async def test_local_demo_reads_dashboard_uploaded_status(dashboard_settings, mo
 async def test_combined_dashboard_upload_replaces_both_datasets(dashboard_settings):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         upload = await client.post(
-            "/dashboard/data?token=test-token",
+            "/dashboard/data",
+            headers=OFFICER,
             files={
                 "registry_file": (
                     "registry.csv",
@@ -179,7 +210,8 @@ async def test_combined_dashboard_upload_replaces_both_datasets(dashboard_settin
         )
 
         replacement = await client.post(
-            "/dashboard/data?token=test-token",
+            "/dashboard/data",
+            headers=OFFICER,
             files={
                 "registry_file": (
                     "registry.csv",

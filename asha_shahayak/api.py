@@ -1,22 +1,39 @@
+import asyncio
 import logging
 import json
 import secrets
 from pathlib import Path
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
+from demo_test_bot.main import router as demo_router
+
+from .auth.routes import router as auth_router
+from .auth.service import AuthService
+from .auth.tokens import auth_is_configured
 from .config import Settings, get_settings
+from .demo_login import log_demo_login_status
+from .connectors.routes import router as payments_router
+from .government_integration.routes import router as integration_router
+from .claims_service.routes import router as claims_router
+from .government_integration.dashboard_routes import router as payment_dashboard_router
+from .government_integration.console_routes import page_router as console_page_router, router as console_router
 from .complaints import ComplaintStore
 from .data_handler import CsvDataHandler
 from .dashboard import router as dashboard_router
-from .portal import router as portal_router
+from .db.engine import dispose_engines, ensure_schema, session_scope
+from .middleware import RequestContextMiddleware
 from .reconciliation import reconcile_saved_text
+from .retention import retention_loop
 from .storage import IntakeStore
 from .whatsapp import router as whatsapp_router
+
+logger = logging.getLogger(__name__)
 
 
 class IntakeRequest(BaseModel):
@@ -35,6 +52,9 @@ class IntakeResponse(BaseModel):
 class ReconcileRequest(BaseModel):
     external_message_id: str = Field(min_length=1, max_length=255)
     text: str = Field(min_length=1)
+    # The caller (which holds the API key) vouches for which worker this is. Without it
+    # no block payment record is looked up, so one worker's record can't reach another.
+    asha_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class ComplaintDecision(BaseModel):
@@ -63,6 +83,25 @@ def require_api_key(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="api key required")
 
 
+def _prepare_platform(settings: Settings) -> None:
+    """Migrate the platform database and create the first admin if configured."""
+    ensure_schema(settings)
+    username = settings.bootstrap_admin_username.strip()
+    password = settings.bootstrap_admin_password.get_secret_value()
+    if not (username and password):
+        return
+    if not auth_is_configured(settings):
+        logger.warning("bootstrap admin skipped: ASHA_AUTH_SECRET_KEY is not set")
+        return
+    try:
+        with session_scope(settings) as db:
+            created = AuthService(db, settings).bootstrap_admin(username, password)
+    except ValueError as error:  # e.g. password too short; never log the password itself
+        logger.error("bootstrap admin not created: %s", error)
+        return
+    logger.info("bootstrap admin %s", "created" if created else "skipped: users already exist")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     get_settings.cache_clear()
@@ -71,7 +110,19 @@ async def lifespan(_: FastAPI):
         handler = CsvDataHandler(settings.registry_csv_path, settings.status_csv_path)
         handler.load()
         app.state.csv_data = handler
-    yield
+    await run_in_threadpool(_prepare_platform, settings)
+    await run_in_threadpool(log_demo_login_status, settings)
+    retention_task = None
+    if settings.retention_interval_hours > 0:
+        retention_task = asyncio.create_task(retention_loop(settings))
+    try:
+        yield
+    finally:
+        if retention_task is not None:
+            retention_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await retention_task
+        dispose_engines()
 
 
 app = FastAPI(
@@ -79,9 +130,20 @@ app = FastAPI(
     description="Durable, confirmation-first payment claim intake.",
     lifespan=lifespan,
 )
+app.add_middleware(RequestContextMiddleware)
+app.include_router(auth_router)
+app.include_router(payments_router)
+app.include_router(integration_router)
+app.include_router(payment_dashboard_router)
+app.include_router(claims_router)
+app.include_router(console_router)
+app.include_router(console_page_router)
 app.include_router(dashboard_router)
 app.include_router(portal_router)
 app.include_router(whatsapp_router)
+# /chat, /api/health, /api/text, /api/voice: off unless ASHA_DEMO_ENABLED, and every
+# data route needs a signed-in user. See demo_test_bot/main.py.
+app.include_router(demo_router)
 
 
 @app.post(
@@ -125,8 +187,9 @@ async def reconcile(
             "duplicate": True,
             "status": "already_received",
         }
+    worker = {"asha_id": request.asha_id.strip().upper()} if request.asha_id else {}
     try:
-        result = reconcile_saved_text(request.text, intake_receipt, settings)
+        result = reconcile_saved_text(request.text, intake_receipt, settings, **worker)
     except ValueError as error:
         intake_store.mark_status(intake_receipt, "failed")
         raise HTTPException(status_code=422, detail=str(error)) from error
@@ -160,18 +223,3 @@ async def _log_wa_webhook(request, call_next):
     if request.url.path == "/webhooks/whatsapp" and request.method == "POST":
         logging.getLogger(__name__).info("WA_WEBHOOK status=%s", response.status_code)
     return response
-
-
-# --- Demo chat UI (served at /chat, same database as the dashboard) ---
-from fastapi.responses import FileResponse as _FileResponse
-from demo_test_bot import main as _demo
-
-
-@app.get("/chat", include_in_schema=False)
-async def chat_page() -> _FileResponse:
-    return _FileResponse(_demo.ROOT / "index.html")
-
-
-app.add_api_route("/api/health", _demo.health, methods=["GET"], include_in_schema=False)
-app.add_api_route("/api/text", _demo.text_message, methods=["POST"], include_in_schema=False)
-app.add_api_route("/api/voice", _demo.voice_message, methods=["POST"], include_in_schema=False)

@@ -1,0 +1,3 @@
+{"has_more": true, "next_cursor": "p2", "events": [
+ {"external_event_id": "API-1", "event_type": "payment_processing", "claim_number": "CLM-SYN-1", "occurred_at": "2026-04-11T10:00:00+05:30"},
+ {"external_event_id": "API-2", "event_type": "payment_success", "claim_number": "CLM-SYN-1", "transaction_reference": "UTR-API-1", "amount_paise": 30000, "occurred_at": "2026-04-12T10:00:00+05:30"}]}

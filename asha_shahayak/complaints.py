@@ -163,6 +163,20 @@ class ComplaintStore:
             ).fetchone()
         return int(row["confirmation_retries"]) if row else 0
 
+    def delete_stale_drafts(self, cutoff: datetime, *, dry_run: bool = False) -> int:
+        """Delete drafts the ASHA never confirmed. They stop being answerable after 24
+        hours, so keeping them longer only keeps claim details nobody can act on.
+        Filed and rejected complaints are decisions on record and are never touched."""
+        where = "state = 'draft' AND created_at < ?"
+        with self._connect() as db:
+            if dry_run:
+                return db.execute(
+                    f"SELECT COUNT(*) FROM complaints WHERE {where}", (cutoff.isoformat(),)
+                ).fetchone()[0]
+            return db.execute(
+                f"DELETE FROM complaints WHERE {where}", (cutoff.isoformat(),)
+            ).rowcount
+
     def reset_sender_state(self, sender_hash: str) -> None:
         with self._connect() as db:
             db.execute(

@@ -1,0 +1,4 @@
+event_type,external_event_id,claim_number,transaction_reference,batch_number,pfms_reference,amount_rupees,occurred_at,payment_file_date
+pfms_accepted,E-1,CLM-SYN-1,,,PFMS-SYN-1,,2026-04-10T10:00:00+05:30,2026-04-10
+payment_processing,E-2,CLM-SYN-1,,,PFMS-SYN-1,,2026-04-11T10:00:00+05:30,2026-04-11
+bank_success,E-3,CLM-SYN-1,UTR-SYN-1,,PFMS-SYN-1,300,2026-04-12T10:00:00+05:30,2026-04-12

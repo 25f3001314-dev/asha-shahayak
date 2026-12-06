@@ -65,16 +65,19 @@ def reconcile_saved_text(
     if claim.month and claim.activity:
         statuses = StatusStore(settings.database_path)
         head = statuses.resolve_head(claim.activity)
-        if head:
+        if head and asha_id:
             result["officer_status"] = statuses.find(
                 head, claim.month, asha_id=asha_id
             )
             result["officer_status_checked"] = True
             result["asha_id"] = asha_id
+        elif head:
+            # No verified worker: do not look at any block record. The reply says so.
+            result["identity_unverified"] = True
         else:
             result["alias_missing"] = {
                 "spoken_name": claim.activity,
-                "heads": statuses.heads_for_month(claim.month),
+                "heads": statuses.heads_for_month(claim.month, asha_id),
             }
     if len(claim.day_candidates) == 1:
         result["query_date"] = claim.day_candidates[0]

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Block officer dashboard</title>
+  <title>MOIC Portal</title>
   <style>
     :root { --ink:#172033; --muted:#667085; --line:#dfe5ee; --surface:#fff; --page:#f4f7fb; --primary:#1769aa; --primary-dark:#0f4f82; }
     * { box-sizing:border-box; }
@@ -20,10 +20,10 @@
     .toast { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:50; min-width:260px; max-width:90vw; margin:0; padding:20px 28px; text-align:center; font-size:1.1rem; font-weight:600; box-shadow:0 10px 36px rgb(23 32 51 / 22%); transition:opacity .45s; cursor:pointer; }
     .toast.hide { opacity:0; }
     .warning { background:#fff6e0; border:1px solid #f3d38b; border-radius:8px; color:#7a4b00; margin:0 0 20px; padding:12px 16px; }
-    .refreshed { color:var(--muted); font-size:.85rem; margin:6px 0 0; }
-    .steps { background:#eef5fb; border:1px solid #cfe0f0; border-radius:10px; margin:0 0 20px; padding:12px 18px; }
-    .steps p { margin:0 0 4px; font-weight:600; }
-    .steps ol { margin:0; padding-left:20px; color:#344054; }
+    .refreshed { color:var(--muted); font-size:.85rem; }
+    .bar { display:flex; justify-content:center; align-items:center; gap:14px; margin-top:8px; font-size:.9rem; }
+    .bar form { margin:0; }
+    .small-button { min-height:28px; padding:2px 10px; }
     .grid { display:grid; gap:20px; grid-template-columns:repeat(2,minmax(0,1fr)); }
     .card { background:var(--surface); border:1px solid var(--line); border-radius:12px; box-shadow:0 2px 8px rgb(23 32 51 / 5%); padding:22px; margin-bottom:20px; }
     .centered-state { text-align:center; }
@@ -64,30 +64,32 @@
 {% set stage_text = {"anm_pending":"ANM voucher pending","moic_pending":"MOIC approval pending","bam_pending":"BAM payment pending","paid":"Payment complete"} %}
 <main class="shell">
   <header>
-    <h1>Block Officer Dashboard</h1>
-    <p class="subtitle">ASHA records, officer status updates, complaints and ledger activity</p>
-    <p class="refreshed">Updates automatically every 20 seconds. Last refreshed: <span id="refreshed-at">just now</span></p>
+    <h1>MOIC Portal</h1>
+    <p class="subtitle">चिकित्सा अधिकारी प्रभारी (MOIC) पोर्टल</p>
+    <div class="bar">
+      <span>{{ signed_in_as }}</span>
+      <span class="refreshed">updated <span id="refreshed-at">--:--</span></span>
+      {% if can_sign_out %}
+      <form method="post" action="/dashboard/logout">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="small-button" type="submit">Sign out</button>
+      </form>
+      {% endif %}
+    </div>
   </header>
-  <div class="steps">
-    <p>How this works</p>
-    <ol>
-      <li>Upload the ASHA registry file and the payment status file below.</li>
-      <li>Check the "Merged ASHA data" table at the bottom of this page.</li>
-      <li>ASHA workers can then ask the chatbot about their own payment status.</li>
-    </ol>
-  </div>
   {% for warning in warnings %}<p class="warning" role="alert">{{ warning }}</p>{% endfor %}
   {% if message %}<p id="toast" class="message toast{% if message_is_error %} error{% endif %}" role="status">{{ message }}</p>{% endif %}
 
   <section class="card">
     <h2 class="centered-state">ASHA-confirmed complaints</h2>
-    <p class="subtitle centered-state">These complaints are not sent to any government system.</p>
+    <p class="subtitle centered-state">Not sent to any government system.</p>
     {% if complaints %}
     <ul>
       {% for complaint in complaints %}
       <li>
         {{ complaint.complaint_id }}: {{ complaint.draft }}
-        <form class="reason-form" method="post" action="/dashboard/complaints/{{ complaint.complaint_id }}/reason?token={{ token }}">
+        <form class="reason-form" method="post" action="/dashboard/complaints/{{ complaint.complaint_id }}/reason">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <select name="reason_code">
             {% for code in reason_codes %}<option value="{{ code }}" {% if complaint.reason_code == code %}selected{% endif %}>{{ code }}</option>{% endfor %}
           </select>
@@ -96,7 +98,7 @@
       </li>
       {% endfor %}
     </ul>
-    {% endif %}
+    {% else %}<p class="empty">No entries yet.</p>{% endif %}
   </section>
 
   <div class="grid">
@@ -106,7 +108,7 @@
       <div class="table-wrap"><table><thead><tr><th>Receipt ID</th><th>Previous hash</th><th>Hash</th></tr></thead><tbody>
         {% for entry in entries %}<tr><td>{{ entry[1] }}</td><td>{{ entry[2] }}</td><td>{{ entry[3] }}</td></tr>{% endfor %}
       </tbody></table></div>
-      {% endif %}
+      {% else %}<p class="empty">No entries yet.</p>{% endif %}
     </section>
     <section class="card">
       <h2>Gap traces</h2>
@@ -114,28 +116,28 @@
       <div class="table-wrap"><table><thead><tr><th>Receipt ID</th><th>Stage</th><th>Rupee mismatch</th><th>Trace</th></tr></thead><tbody>
         {% for gap in gaps %}<tr><td>{{ gap[0] }}</td><td>{{ gap[1] }}</td><td>{{ gap[2] }}</td><td>{{ gap[3] }}</td></tr>{% endfor %}
       </tbody></table></div>
-      {% endif %}
+      {% else %}<p class="empty">No entries yet.</p>{% endif %}
     </section>
   </div>
 
   <section class="card">
     <h2>Upload ASHA data</h2>
-    <p class="loaded"><strong>Currently loaded:</strong> {{ registry_ids|length }} ASHA registrations and {{ statuses|length }} payment status rows</p>
+    <p class="loaded">{{ registry_ids|length }} ASHAs registered, {{ statuses|length }} status rows loaded</p>
     <div id="upload-area">
-      <p class="hint">Select both CSV files. A successful upload replaces the previous registry and working status data.</p>
-      <form id="upload-form" class="upload-form" method="post" enctype="multipart/form-data" action="/dashboard/data?token={{ token }}">
-        <label>ASHA registry CSV
+      <form id="upload-form" class="upload-form" method="post" enctype="multipart/form-data" action="/dashboard/data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>Registry CSV
           <input type="file" name="registry_file" accept=".csv" required aria-label="ASHA registry CSV file">
         </label>
-        <label>ASHA working status CSV
+        <label>Status CSV
           <input type="file" name="status_file" accept=".csv" required aria-label="ASHA working status CSV file">
         </label>
         <button class="upload-button" type="submit">Upload both files</button>
       </form>
-      <p class="hint">Registry columns: <strong>asha_id, phone_number</strong>. Phone numbers are hashed and not stored. Uploading again replaces the current data.</p>
-            <p class="hint">Use this when an ASHA changes her phone. Enter her ID and press Reset, so she can link a new phone.</p>
-      <form class="upload-form" method="post" action="/dashboard/registry/reset?token={{ token }}">
-        <input type="text" name="asha_id" placeholder="ASHA-1" required aria-label="ASHA ID">
+      <p class="hint">Uploading replaces the current data. Phone numbers are stored only as a hash.</p>
+      <form class="upload-form" method="post" action="/dashboard/registry/reset">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="text" name="asha_id" placeholder="ASHA ID (new phone)" required aria-label="ASHA ID">
         <button type="submit">Reset ASHA binding</button>
       </form>
     </div>
@@ -143,81 +145,53 @@
 
   <section class="card">
     <style>
-      .rule pre { background:#f1f5f9; color:#172033; border:1px solid #dfe5ee; }
       .rule-details > summary { cursor:pointer; font-weight:600; color:#1769aa; padding:4px 0; }
-      .sample-link { display:inline-block; margin:10px 0 4px; font-weight:600; color:#1769aa; }
-      .rule table { min-width:0; margin-top:8px; }
-      .rule td:first-child { white-space:nowrap; }
+      .rule { background:#f8fafc; border:1px solid var(--line); border-radius:8px; margin-top:12px; padding:12px 16px; }
+      .rule h3 { font-size:1rem; margin:12px 0 6px; }
+      .rule h3:first-child { margin-top:0; }
+      .rule p { margin:6px 0; }
+      .rule pre { background:#f1f5f9; color:#172033; border:1px solid #dfe5ee; border-radius:6px; font-size:.83rem; margin:8px 0; overflow-x:auto; padding:10px; }
       .rule ul { margin:6px 0 0; padding-left:20px; }
+      .sample-link { font-weight:600; color:#1769aa; margin-right:12px; }
     </style>
-    <h2>ASHA working status CSV rule</h2>
-    <p class="hint">The second file contains the current working and payment status for ASHA workers.</p>
     <details class="rule-details">
-      <summary>Show CSV rules and a sample file</summary>
-      <a class="sample-link" download="sample_status.csv" href="data:text/csv;charset=utf-8,asha_id,month,head,claimed_amount,approved_amount,stage,stage_date%0AASHA-104,march,vaccination,300,300,paid,2026-03-28%0AASHA-217,march,home_visit,450,300,moic_pending,2026-03-30%0A">Download sample CSV</a>
+      <summary>CSV format</summary>
       <div class="rule">
-        <h3>CSV rule for payment status</h3>
-        <p>Each row represents one ASHA worker, one month and one payment head.</p>
-        <p>In simple words: <strong>one line = one payment of one ASHA for one month.</strong>
-          If an ASHA has 3 payments, she gets 3 lines.</p>
-        <p>Use this exact header as the first line of the file. Do not change it or add columns:
-          <code>asha_id,month,head,claimed_amount,approved_amount,stage,stage_date</code>
-        </p>
-
-        <h3 style="margin-top:16px">What to write in each column</h3>
-        <div class="table-wrap"><table>
-          <thead><tr><th>Column</th><th>What to write</th><th>Example</th></tr></thead>
-          <tbody>
-            <tr><td><code>asha_id</code></td><td>The ASHA's ID</td><td>ASHA-106</td></tr>
-            <tr><td><code>month</code></td><td>Month name in English</td><td>march</td></tr>
-            <tr><td><code>head</code></td><td>Which work the payment is for. The chatbot knows: vaccination, home_visit, institutional_delivery, family_planning</td><td>vaccination</td></tr>
-            <tr><td><code>claimed_amount</code></td><td>Amount the ASHA claimed, in rupees. Whole number only (no &#8377; sign, no comma)</td><td>300</td></tr>
-            <tr><td><code>approved_amount</code></td><td>Amount approved, in rupees. Whole number only</td><td>300</td></tr>
-            <tr><td><code>stage</code></td><td>Where the payment is right now. Choose one from the list below</td><td>paid</td></tr>
-            <tr><td><code>stage_date</code></td><td>Date of that stage, written as <code>YYYY-MM-DD</code></td><td>2026-03-28</td></tr>
-          </tbody>
-        </table></div>
-
-        <h3 style="margin-top:16px">Which stage to choose</h3>
-        <div class="table-wrap"><table>
-          <thead><tr><th>Write this</th><th>Meaning</th><th>What the ASHA hears from the chatbot</th></tr></thead>
-          <tbody>
-            <tr><td><code>anm_pending</code></td><td>ANM voucher pending</td><td>Her voucher is still with the ANM</td></tr>
-            <tr><td><code>moic_pending</code></td><td>MOIC approval pending</td><td>Approval is still pending with the MOIC</td></tr>
-            <tr><td><code>bam_pending</code></td><td>BAM payment pending (approved, money not yet released)</td><td>Amount is approved, payment from the block is awaited</td></tr>
-            <tr><td><code>paid</code></td><td>Payment complete</td><td>The money has been received</td></tr>
-          </tbody>
-        </table></div>
-
-        <h3 style="margin-top:16px">Before you upload</h3>
-        <ul>
-          <li>Save the file as <strong>CSV</strong> (in Excel: Save As, then CSV UTF-8).</li>
-          <li>Write <code>month</code> and <code>stage</code> exactly as shown, in small letters.</li>
-          <li>Every ASHA ID in this file should also be in the registry file. IDs missing from the registry show "No" in the table below, and the chatbot will not find them.</li>
-        </ul>
-
-        <h3 style="margin-top:16px">Example</h3>
+        <h3>Status file (one line = one payment of one ASHA for one month)</h3>
         <pre>asha_id,month,head,claimed_amount,approved_amount,stage,stage_date
-ASHA-104,march,vaccination,300,300,paid,2026-03-28
-ASHA-217,march,home_visit,450,300,moic_pending,2026-03-30</pre>
+ASHA-104,march,vaccination,300,300,paid,2026-03-28</pre>
+        <p>Whole rupees only. <code>month</code> and <code>stage</code> in small letters. <code>stage_date</code> as YYYY-MM-DD.</p>
+        <p><a class="sample-link" download="sample_status.csv" href="data:text/csv;charset=utf-8,asha_id,month,head,claimed_amount,approved_amount,stage,stage_date%0AASHA-104,march,vaccination,300,300,paid,2026-03-28%0AASHA-217,march,home_visit,450,300,moic_pending,2026-03-30%0A">Sample CSV</a></p>
+
+        <h3>Voucher file (follows the paper voucher: one line = one voucher line)</h3>
+        <pre>asha_id,month,voucher_line,activity,count,rate_rupees,amount_rupees,stage,stage_date</pre>
+        <p>Type each line as printed on the voucher: its number, the activity text, how many times done (<code>count</code>) and the printed rate. The amount is the amount <strong>claimed</strong> (count x rate), not an approved or paid amount. Leave <code>amount_rupees</code> empty to have it computed. The platform does not verify rates.</p>
+        <p><a class="sample-link" download="voucher_example.csv" href="data:text/csv;charset=utf-8,asha_id,month,voucher_line,activity,count,rate_rupees,amount_rupees,stage,stage_date%0AEXAMPLE-W1,march,1,EXAMPLE%20ONLY%20%28fictional%29%20home%20visit,4,11,44,anm_pending,2026-03-20%0AEXAMPLE-W1,march,2,EXAMPLE%20ONLY%20%28fictional%29%20%E0%A4%9F%E0%A5%80%E0%A4%95%E0%A4%BE%E0%A4%95%E0%A4%B0%E0%A4%A3%20%E0%A4%B8%E0%A4%A4%E0%A5%8D%E0%A4%B0,2,22,,moic_pending,2026-03-28%0AEXAMPLE-W1,march,3,EXAMPLE%20ONLY%20%28fictional%29%20%E0%A4%AC%E0%A5%88%E0%A4%A0%E0%A4%95%20%E0%A4%AE%E0%A5%87%E0%A4%82%20%E0%A4%89%E0%A4%AA%E0%A4%B8%E0%A5%8D%E0%A4%A5%E0%A4%BF%E0%A4%A4%E0%A4%BF,1,33,33,anm_pending,%0A">Voucher example (fictional)</a>
+           <a class="sample-link" download="voucher_template.csv" href="data:text/csv;charset=utf-8,asha_id,month,voucher_line,activity,count,rate_rupees,amount_rupees,stage,stage_date%0A">Blank template</a></p>
+
+        <h3>Stage</h3>
+        <ul>
+          <li><code>anm_pending</code> ANM voucher pending</li>
+          <li><code>moic_pending</code> MOIC approval pending</li>
+          <li><code>bam_pending</code> BAM payment pending</li>
+          <li><code>paid</code> payment complete (status file only)</li>
+        </ul>
+        <p class="hint">Every ASHA ID should also be in the registry file, or the chatbot will not find it.</p>
       </div>
     </details>
   </section>
 
   <section class="card">
-    <h2 class="centered-state">Merged ASHA data used by chatbot</h2>
+    <h2 class="centered-state">ASHA data used by the chatbot</h2>
     {% if merged_rows %}
     <div class="table-wrap"><table><thead><tr><th>ASHA ID</th><th>Registered</th><th>Month</th><th>Head</th><th>Claimed</th><th>Approved</th><th>Stage</th><th>Stage date</th></tr></thead><tbody>
-      {% for row in merged_rows %}<tr><td>{{ row.asha_id }}</td><td>{% if row.registered %}Yes{% else %}No{% endif %}</td><td>{{ row.month }}</td><td>{{ row.head }}</td><td>{{ row.claimed_amount }}</td><td>{{ row.approved_amount }}</td><td>{{ row.stage }}{% if stage_text.get(row.stage) %}<br><span class="stage-note">{{ stage_text[row.stage] }}</span>{% endif %}</td><td>{{ row.stage_date or "-" }}</td></tr>{% endfor %}
+      {% for row in merged_rows %}<tr><td>{{ row.asha_id }}</td><td>{% if row.registered %}Yes{% else %}No{% endif %}</td><td>{{ row.month }}</td><td>{{ row.head }}</td><td>{{ row.claimed_amount }}{% if row.source == "voucher" %}<br><span class="stage-note">voucher claim, rate {{ row.rate_rupees }} x {{ row.unit_count }}, not verified</span>{% endif %}</td><td>{{ row.approved_amount if row.approved_amount is not none else "-" }}</td><td>{{ row.stage }}{% if stage_text.get(row.stage) %}<br><span class="stage-note">{{ stage_text[row.stage] }}</span>{% endif %}</td><td>{{ row.stage_date or "-" }}</td></tr>{% endfor %}
     </tbody></table></div>
-    {% endif %}
-    <p class="hint centered-state">The chatbot reads the current merged registry and working status data shown here.</p>
+    {% else %}<p class="empty centered-state">No entries yet.</p>{% endif %}
   </section>
 </main>
 <script>
 (function () {
-  var token = {{ token|tojson }};
-
   // The upload button stays faded until BOTH files are chosen.
   function syncUpload() {
     var form = document.getElementById("upload-form");
@@ -234,14 +208,14 @@ ASHA-217,march,home_visit,450,300,moic_pending,2026-03-30</pre>
   document.addEventListener("submit", function (event) {
     if (event.target && event.target.id === "upload-form") {
       var button = event.target.querySelector(".upload-button");
-      if (button) { button.textContent = "Uploading, please wait..."; button.disabled = true; }
+      if (button) { button.textContent = "Uploading..."; button.disabled = true; }
     }
   });
   syncUpload();
 
   // After an upload the URL is /dashboard/data; switch to /dashboard so Reload never re-posts the files.
   if (window.history && history.replaceState && location.pathname !== "/dashboard") {
-    history.replaceState(null, "", "/dashboard?token=" + encodeURIComponent(token));
+    history.replaceState(null, "", "/dashboard");
   }
 
   // Success message: centred, visible for 2 seconds, then the upload options come back.
@@ -262,6 +236,12 @@ ASHA-217,march,home_visit,450,300,moic_pending,2026-03-30</pre>
     }
   }
 
+  function stamp() {
+    var label = document.getElementById("refreshed-at");
+    if (label) label.textContent = new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+  }
+  stamp();
+
   async function refresh() {
     if (document.hidden || document.querySelector("details[open]")) return;
     var active = document.activeElement;
@@ -269,14 +249,15 @@ ASHA-217,march,home_visit,450,300,moic_pending,2026-03-30</pre>
     var files = document.querySelectorAll("input[type=file]");
     for (var i = 0; i < files.length; i++) { if (files[i].files && files[i].files.length) return; }
     try {
-      var response = await fetch("/dashboard", {cache: "no-store", headers: {"x-officer-token": token}});
+      // The sign-in cookie travels automatically; nothing secret is held in page script.
+      var response = await fetch("/dashboard", {cache: "no-store", credentials: "same-origin"});
+      if (response.status === 401) { location.href = "/dashboard/login"; return; }
       if (!response.ok) return;
       var fresh = new DOMParser().parseFromString(await response.text(), "text/html").querySelector("main.shell");
       var current = document.querySelector("main.shell");
       if (!fresh || !current) return;
       current.innerHTML = fresh.innerHTML;
-      var label = document.getElementById("refreshed-at");
-      if (label) label.textContent = new Date().toLocaleTimeString();
+      stamp();
       syncUpload();
     } catch (error) { /* keep the current page if the server is briefly unavailable */ }
   }
