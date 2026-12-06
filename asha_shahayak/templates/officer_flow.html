@@ -45,7 +45,7 @@
   <span class="badge {{ stage_class[r.stage] }}">{{ stage_text[r.stage] }}</span><br>
   <span class="muted">Claimed ₹{{ r.claimed_amount if r.claimed_amount is not none else "-" }} · Approved ₹{{ r.approved_amount if r.approved_amount is not none else "-" }}</span>{% endmacro %}
 <div class="topbar"><div class="topbar-inner">
-  <div><strong>ASHA सहायक</strong><br><span class="muted">{% if mode == "moic" %}MOIC · <a href="/dashboard">CSV upload and complaints</a>{% else %}Payment officer (BAM){% endif %}</span></div>
+  <div><strong>ASHA सहायक</strong><br><span class="muted">{% if mode == "moic" %}MOIC{% else %}Payment officer (BAM){% endif %}</span></div>
   <div class="who"><span>Signed in as <strong>{{ signed_in_as }}</strong></span>
     {% if can_sign_out %}<form method="post" action="/dashboard/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="signout" type="submit">Sign out</button></form>{% endif %}</div>
 </div></div>

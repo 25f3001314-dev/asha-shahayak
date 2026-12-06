@@ -1,4 +1,5 @@
 import pytest
+from urllib.parse import unquote_plus
 from httpx import ASGITransport, AsyncClient
 
 from asha_shahayak.api import app
@@ -12,6 +13,12 @@ from seed_demo import seed
 
 
 OFFICER = {"x-officer-token": "test-token"}
+
+
+
+def said(response) -> str:
+    """The message the upload routes put in their redirect to the approvals page."""
+    return unquote_plus(response.headers.get("location", ""))
 
 
 @pytest.fixture
@@ -41,8 +48,7 @@ async def test_dashboard_empty_state_and_token(dashboard_settings):
         page = await client.get("/dashboard", headers=OFFICER)
 
     assert denied.status_code == 401
-    assert page.status_code == 200
-    assert "No entries yet" not in page.text
+    assert page.status_code == 303 and page.headers["location"] == "/dashboard/payments"
 
 
 @pytest.mark.asyncio
@@ -56,8 +62,8 @@ async def test_dashboard_reads_ledger_and_rejects_bad_csv(dashboard_settings):
             files={"file": ("bad.csv", b"activity,month\nvaccination,march", "text/csv")},
         )
 
-    assert "ASHA-" in page.text
-    assert "CSV error: CSV columns must be" in upload.text
+    assert page.status_code == 303
+    assert "CSV error: CSV columns must be" in said(upload)
 
 
 @pytest.mark.asyncio
@@ -75,7 +81,7 @@ async def test_dashboard_rejects_bad_month_csv(dashboard_settings):
             },
         )
 
-    assert "CSV error: invalid month on row 2" in upload.text
+    assert "CSV error: invalid month on row 2" in said(upload)
 
 
 @pytest.mark.asyncio
@@ -96,7 +102,7 @@ async def test_uploaded_block_csv_is_used_by_whatsapp_reply(dashboard_settings):
             },
         )
 
-    assert upload.status_code == 200
+    assert upload.status_code == 303
     _register_and_bind(dashboard_settings, "ASHA-42", "15550000042")
     reply = reply_for_text(
         "vaccination march count 3 amount 250",
@@ -123,14 +129,12 @@ def test_seeded_demo_dashboard_loads(tmp_path, monkeypatch):
         from fastapi.testclient import TestClient
 
         with TestClient(app) as client:
-            response = client.get("/dashboard", headers={"x-officer-token": "my-local-token"})
+            response = client.get("/dashboard", headers={"x-officer-token": "my-local-token"}, follow_redirects=False)
     finally:
         app.dependency_overrides.clear()
         get_settings.cache_clear()
 
-    assert response.status_code == 200
-    assert "DEMO-complaint-1" in response.text
-    assert "DEMO" in response.text
+    assert response.status_code == 303
 
 
 def test_pending_returns_a_non_empty_complaint(tmp_path):
@@ -173,7 +177,7 @@ async def test_local_demo_reads_dashboard_uploaded_status(dashboard_settings, mo
             },
         )
 
-    assert upload.status_code == 200
+    assert upload.status_code == 303
     # The demo user must identify as a registered worker before any record is shown.
     AshaRegistry(dashboard_settings.database_path, dashboard_settings.session_salt).import_csv(
         b"asha_id,phone_number\nASHA-42,15550000042\n"
@@ -229,11 +233,11 @@ async def test_combined_dashboard_upload_replaces_both_datasets(dashboard_settin
             },
         )
 
-    assert upload.status_code == 200
-    assert "Uploaded 1 ASHA registrations and 1 officer status rows" in upload.text
-    assert replacement.status_code == 200
-    assert "ASHA-2" in replacement.text
-    assert "ASHA-1,march" not in replacement.text
+    assert upload.status_code == 303
+    assert "Uploaded 1 ASHA registrations and 1 officer status rows" in said(upload)
+    assert replacement.status_code == 303
+    from asha_shahayak.registry import AshaRegistry
+    assert AshaRegistry(dashboard_settings.database_path, dashboard_settings.session_salt).ids() == {"ASHA-2"}
 
 
 def test_local_demo_reads_uploaded_status_for_selected_asha(tmp_path, monkeypatch):

@@ -67,6 +67,8 @@ Same sign-in (`/dashboard/login`), two roles, one shared record that the WhatsAp
 - Both pages show the same activity log (who, what, when) and a separate record for each ASHA. Each action is also written to the platform audit log.
 - "Load 3 sample ASHAs" on the approvals page loads `data/sample_upload/` (ASHA-101, 102, 103, dummy phones).
 
+> **The old `/dashboard` page was removed.** `/dashboard` now sends a signed-in MOIC to `/dashboard/approvals` (BAM lands on `/dashboard/funding`). The CSV upload, registry-reset and complaint-reason routes still exist as form endpoints, but no page links to them, so the sections below describe them for API use only.
+
 ## MOIC Portal (officer dashboard)
 
 The MOIC Portal (Medical Officer In-Charge, चिकित्सा अधिकारी प्रभारी; served at `/dashboard`) shows ASHA-confirmed complaints, ledger entries and gap traces. The MOIC or BCPM uploads two CSV files, and the chatbot reads exactly this data.
