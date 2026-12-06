@@ -261,8 +261,6 @@ async def process_photo_document(
                     f"{_read_summary(validation)}\n"
                     "जानकारी सही है? केवल हाँ या नहीं लिखें।"
                 )
-                if demo_notice:
-                    message_text += " कुछ गणना डेमो दर पर है; यह आधिकारिक हक़ नहीं है।"
             else:
                 data = validation.as_dict()
                 problems = _read_summary(validation, only_problems=True)
@@ -415,11 +413,6 @@ def confirm_latest_photo(
         return "दावा सुरक्षित रूप से नहीं बन पाया। कृपया ANM से संपर्क करें।"
 
     _show_to_moic(settings, status_ref, status_lines)
-    if demo_notice:
-        return (
-            "आपकी पुष्टि दर्ज हुई और फ़ॉर्म ANM की समीक्षा के लिए भेजा गया। "
-            "यह गणना डेमो दर पर है; यह आधिकारिक हक़ नहीं है।"
-        )
     return "आपकी पुष्टि दर्ज हुई और फ़ॉर्म ANM की समीक्षा के लिए भेजा गया।"
 
 

@@ -135,7 +135,7 @@ async def test_explicit_yes_builds_monthly_claim_through_existing_claim_service(
     reply = confirm_latest_photo("हाँ", SENDER, settings, True)
 
     assert "पुष्टि दर्ज हुई" in reply
-    assert "डेमो दर" in reply
+    assert "आधिकारिक हक़" not in reply
     with session_scope(settings) as db:
         intake = db.query(PhotoIntake).one()
         activity = db.query(Activity).one()
