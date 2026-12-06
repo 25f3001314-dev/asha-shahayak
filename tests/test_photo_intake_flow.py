@@ -270,4 +270,23 @@ async def test_unclear_form_reply_says_what_the_header_read_and_what_is_missing(
     )
     last = said[-1]
     assert "पढ़ा गया → ID: —, नाम: Test Worker" in last and "कमी:" in last
-    assert "ASHA ID" in last and "माह" in last and "भरी हुई पंक्तियाँ" in last
+    assert "कमी: ASHA ID" not in last and "माह" in last and "भरी हुई पंक्तियाँ" in last
+
+
+async def test_same_document_cannot_be_used_for_a_second_claim(tmp_path, monkeypatch):
+    settings = _settings(tmp_path)
+    _prepare(settings)
+    await _submit_photo(settings, monkeypatch)
+    confirm_latest_photo("हाँ", SENDER, settings, True)
+    said: list[str] = []
+
+    async def collect(text):
+        said.append(text)
+
+    ok = await process_photo_document(
+        {"from": SENDER, "type": "image", "id": "wamid-photo-2", "image": {"id": "media-1"}},
+        settings, FakeMediaClient(), "ASHA-2", reply=collect,
+    )
+    assert ok is False and "पहले ही भेजा जा चुका" in said[-1]
+    with session_scope(settings) as db:
+        assert db.query(PhotoIntake).count() == 1 and db.query(Claim).count() == 1

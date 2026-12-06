@@ -61,9 +61,9 @@ def validate_extraction(
 ) -> IntakeValidation:
     flags: list[str] = []
     missing: list[str] = []
-    if not extraction.asha_id:
-        missing.append("asha_id")
-    elif extraction.asha_id.strip().casefold() != expected_asha_id.strip().casefold():
+    # The ID printed on the form is optional: the sender's phone is already bound to this ASHA.
+    # If an ID is written and it is a different one, that is still flagged.
+    if extraction.asha_id and extraction.asha_id.strip().casefold() != expected_asha_id.strip().casefold():
         flags.append("asha_id_mismatch")
     if not extraction.asha_name:
         missing.append("asha_name")

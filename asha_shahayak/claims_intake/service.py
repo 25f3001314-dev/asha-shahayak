@@ -18,7 +18,7 @@ from ..government_integration.dashboards.worker_access import worker_for_registe
 from ..registry import AshaRegistry
 from .rates import resolve_activity_rates
 from .readers import DocumentReaderError, get_document_reader
-from .store import PhotoIntakeError, PhotoIntakeStore
+from .store import DuplicateDocumentError, PhotoIntakeError, PhotoIntakeStore
 from .validation import IntakeValidation, validate_extraction
 
 logger = logging.getLogger(__name__)
@@ -179,6 +179,9 @@ async def process_photo_document(
                 else:
                     intake.status = "processing"
                     intake_id = intake.id
+    except DuplicateDocumentError:
+        await say("यह फ़ॉर्म पहले ही भेजा जा चुका है और इस पर दावा बन चुका है। नए महीने के लिए नया भरा हुआ फ़ॉर्म भेजें।")
+        return False
     except PhotoIntakeError as error:
         logger.warning("photo intake persistence refused: %s", str(error))
         await say("सुरक्षित भंडारण उपलब्ध नहीं है। फ़ोटो दर्ज नहीं हुई; बाद में फिर कोशिश करें।")

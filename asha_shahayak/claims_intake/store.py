@@ -20,6 +20,14 @@ class PhotoIntakeError(Exception):
     """A safe, expected refusal to persist or retrieve a document intake."""
 
 
+class DuplicateDocumentError(PhotoIntakeError):
+    """The same file (same SHA-256) has already been used to make a claim."""
+
+
+class DuplicateDocumentError(PhotoIntakeError):
+    """The same file (same SHA-256) has already been used to make a claim."""
+
+
 @dataclass(frozen=True)
 class StoredPhoto:
     intake: PhotoIntake
@@ -55,6 +63,22 @@ class PhotoIntakeStore:
             if existing.worker_id != worker.id:
                 raise PhotoIntakeError("message id is already bound to another worker")
             return StoredPhoto(existing, True)
+        digest = hashlib.sha256(content).hexdigest()
+        # The hash row is kept even after the photo itself is deleted, so a reused file is caught later too.
+        if not self.settings.allow_duplicate_documents and db.scalar(
+            sa.select(PhotoIntake.id).where(
+                PhotoIntake.content_sha256 == digest, PhotoIntake.status == "claim_created"
+            ).limit(1)
+        ) is not None:
+            raise DuplicateDocumentError("this document was already used for a claim")
+        digest = hashlib.sha256(content).hexdigest()
+        # The hash row is kept even after the photo itself is deleted, so a reused file is caught later too.
+        if not self.settings.allow_duplicate_documents and db.scalar(
+            sa.select(PhotoIntake.id).where(
+                PhotoIntake.content_sha256 == digest, PhotoIntake.status == "claim_created"
+            ).limit(1)
+        ) is not None:
+            raise DuplicateDocumentError("this document was already used for a claim")
         try:
             ciphertext = self.box.encrypt(content)
         except CryptoUnavailable as error:
@@ -64,7 +88,7 @@ class PhotoIntakeStore:
             worker_id=worker.id,
             mime_type=mime_type,
             byte_size=len(content),
-            content_sha256=hashlib.sha256(content).hexdigest(),
+            content_sha256=digest,
             document_ciphertext=ciphertext,
             status="received",
             expires_at=now + timedelta(days=self.settings.photo_intake_retention_days),

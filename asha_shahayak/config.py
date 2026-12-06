@@ -73,6 +73,9 @@ class Settings(BaseSettings):
         False, validation_alias=AliasChoices("ASHA_DEMO_MODE")
     )
     photo_intake_retention_days: int = 30
+    allow_duplicate_documents: bool = Field(
+        False, validation_alias=AliasChoices("ASHA_ALLOW_DUPLICATE_DOCUMENTS")
+    )
     session_salt: str = Field(
         "",
         validation_alias=AliasChoices("ASHA_SESSION_SALT", "SESSION_SALT"),
