@@ -112,7 +112,8 @@ def _data(settings: Settings, principal: Principal, mode: str, message: str | No
     }
 
 
-async def _page(request: Request, settings: Settings, permission: Permission, mode: str):
+async def _page(request: Request, settings: Settings, permission: Permission, mode: str,
+                template: str = "officer_flow.html"):
     principal = await authenticate_request(request, settings, allow_cookie=True)
     if principal is None:
         return render(request, _login_context(settings), "login.html", status_code=401)
@@ -120,7 +121,7 @@ async def _page(request: Request, settings: Settings, permission: Permission, mo
         raise HTTPException(status_code=403, detail="permission denied")
     message = (request.query_params.get("msg") or "")[:300] or None
     code = 409 if request.query_params.get("err") else 200
-    return render(request, _data(settings, principal, mode, message), "officer_flow.html", status_code=code)
+    return render(request, _data(settings, principal, mode, message), template, status_code=code)
 
 
 def _back(path: str, message: str, error: bool = False, anchor: str = "") -> RedirectResponse:
@@ -255,9 +256,9 @@ async def register_asha(
                     registration_status="registered",
                 ))
     except ValueError as error:
-        return _back(APPROVALS, f"Error: {error}", True, "#register")
+        return _back("/dashboard/register", f"Error: {error}", True)
     await audit(settings, principal, "asha.register", resource_type="asha", resource_id=asha_id)
-    return _back(APPROVALS, f"Registered {asha_id}. She should now send her ASHA ID once on WhatsApp from that number.", anchor="#register")
+    return _back("/dashboard/register", f"Registered {asha_id}. She should now send her ASHA ID once on WhatsApp from that number.")
 
 
 router.add_api_route("/dashboard/approvals", approvals_page, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)
@@ -266,3 +267,10 @@ router.add_api_route("/dashboard/approvals/{row_id}/approve", approve, methods=[
 router.add_api_route("/dashboard/approvals/{row_id}/reject", reject, methods=["POST"], response_model=None, include_in_schema=False)
 router.add_api_route("/dashboard/funding/{row_id}/pay", fund, methods=["POST"], response_model=None, include_in_schema=False)
 router.add_api_route("/dashboard/ashas", register_asha, methods=["POST"], response_model=None, include_in_schema=False)
+
+
+async def register_page(request: Request, settings: Annotated[Settings, Depends(get_settings)]):
+    return await _page(request, settings, Permission.DASHBOARD_UPLOAD, "moic", "register_asha.html")
+
+
+router.add_api_route("/dashboard/register", register_page, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)
