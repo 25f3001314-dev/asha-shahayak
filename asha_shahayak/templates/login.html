@@ -46,11 +46,11 @@
 <script>
 (function () {
   var user = document.getElementById("username"), moic = document.getElementById("roleMoic"), pay = document.getElementById("rolePay");
-  var demo = {{ "true" if prefill else "false" }};
+  var names = {% if prefill %}{{ [prefill.username, "demo-bam"]|tojson }}{% else %}null{% endif %};
   function pick(role) {
     moic.setAttribute("aria-pressed", role === "moic");
     pay.setAttribute("aria-pressed", role === "pay");
-    if (demo) user.value = role === "pay" ? "demo-bam" : "demo-moic";
+    if (names) user.value = role === "pay" ? names[1] : names[0];
     else user.focus();
   }
   moic.onclick = function () { pick("moic"); };
