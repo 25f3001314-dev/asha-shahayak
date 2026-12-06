@@ -26,7 +26,6 @@
   <h1>MOIC Portal</h1>
   <p>चिकित्सा अधिकारी प्रभारी (MOIC) पोर्टल</p>
   {% if message %}<p class="error" role="alert">{{ message }}</p>{% endif %}
-  {% if not auth_ready %}<p class="warning" role="alert">Sign-in is not set up. Run <code>bash scripts/run_demo.sh</code> to start the demo.</p>{% endif %}
   <form method="post" action="/dashboard/login" autocomplete="on">
     <label for="username">Username</label>
     <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" required{% if prefill %} value="{{ prefill.username }}"{% else %} autofocus{% endif %}>

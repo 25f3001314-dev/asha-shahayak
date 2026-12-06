@@ -204,7 +204,7 @@ async def login_submit(
     except AuthNotConfigured:
         return render(
             request,
-            _login_context(settings, "Error: sign-in is not configured. Run bash scripts/run_demo.sh."),
+            _login_context(settings, "Error: sign-in is temporarily unavailable. Please try again later."),
             "login.html",
             status_code=503,
         )
