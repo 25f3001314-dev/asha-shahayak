@@ -21,12 +21,26 @@ def row_id(settings: Settings, asha: str, head: str, month: str) -> int:
                 if (r["asha_id"], r["head"], r["month"]) == (asha, head, month))
 
 
+REGISTRY = b"asha_id,phone_number\nASHA-101,9876501001\nASHA-102,9876501002\nASHA-103,9876501003\n"
+STATUS = (
+    b"asha_id,month,head,claimed_amount,approved_amount,stage,stage_date\n"
+    b"ASHA-101,january,vaccination,300,300,paid,2026-01-28\n"
+    b"ASHA-101,february,home_visit,450,450,bam_pending,2026-02-25\n"
+    b"ASHA-101,march,vaccination,300,300,moic_pending,2026-03-30\n"
+    b"ASHA-102,february,institutional_delivery,600,600,paid,2026-02-27\n"
+    b"ASHA-102,march,home_visit,450,300,moic_pending,2026-03-30\n"
+    b"ASHA-102,march,family_planning,150,150,anm_pending,\n"
+    b"ASHA-103,january,family_planning,150,0,rejected,2026-02-02\n"
+    b"ASHA-103,february,vaccination,300,300,bam_pending,2026-02-26\n"
+    b"ASHA-103,march,institutional_delivery,600,600,moic_pending,2026-03-30\n"
+)
+
+
 async def load_samples(client, settings):
+    """Test fixture data only: the app itself ships no sample ASHAs."""
     settings.session_salt = SALT
-    page = await client.get("/dashboard/approvals")
-    assert page.status_code == 200 and "Load 3 sample ASHAs" in page.text
-    done = await client.post("/dashboard/samples", data={"csrf_token": csrf(page.text)})
-    assert done.status_code == 303
+    AshaRegistry(settings.database_path, SALT).import_csv(REGISTRY, replace=True)
+    StatusStore(settings.database_path).import_csv(STATUS, replace=True)
 
 
 async def test_pages_need_the_right_role(client, make_user):
@@ -114,3 +128,22 @@ async def test_photo_form_rows_reach_the_moic_page_then_payment_then_the_bot(cli
                            data={"csrf_token": csrf(page), "approved_amount": "300", "comment": "Checked the form"})
     assert "Approved ASHA-201" in ok.text and "Checked the form" in ok.text
     assert StatusStore(settings.database_path).get_row(rid)["stage"] == "bam_pending"
+
+
+async def test_register_an_asha_and_no_sample_data_ships(client, make_user, settings):
+    settings.session_salt = SALT
+    await sign_in(client, make_user(Role.MOIC))
+    page = (await client.get("/dashboard/approvals")).text
+    assert "Load 3 sample" not in page and "CHC Ramnagar" in page and "Register an ASHA" in page
+    bad = await client.post("/dashboard/ashas", follow_redirects=True,
+                            data={"csrf_token": csrf(page), "asha_id": "A,1", "name": "X", "phone": "919876543210"})
+    assert "ASHA ID can only have" in bad.text
+    ok = await client.post("/dashboard/ashas", follow_redirects=True,
+                           data={"csrf_token": csrf(page), "asha_id": "asha-9", "name": "Sunita Devi", "phone": "91 9876543210"})
+    assert "Registered ASHA-9" in ok.text and "ASHA-9" in ok.text
+    assert AshaRegistry(settings.database_path, SALT).ids() == {"ASHA-9"}
+
+
+async def test_login_page_offers_both_roles(client):
+    page = (await client.get("/dashboard/login")).text
+    assert "Login as MOIC" in page and "Login as Payment officer" in page

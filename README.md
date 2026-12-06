@@ -65,7 +65,9 @@ Same sign-in (`/dashboard/login`), two roles, one shared record that the WhatsAp
 - **MOIC** lands on `/dashboard` and opens `/dashboard/approvals`: approve (amount can only go down) or reject (a reason is required and the ASHA is told it).
 - **Payment officer (BAM, user `demo-bam` in the demo)** lands on `/dashboard/funding`: records the bank reference of funding that was sent. The row becomes `paid`, and the ASHA sees it in WhatsApp. This app does not move money; this step is the officer's record of a payment made elsewhere.
 - Both pages show the same activity log (who, what, when) and a separate record for each ASHA. Each action is also written to the platform audit log.
-- "Load 3 sample ASHAs" on the approvals page loads `data/sample_upload/` (ASHA-101, 102, 103, dummy phones).
+- The MOIC approvals page has a "Register an ASHA" form (ID, name, WhatsApp number). She then sends her ASHA ID once on WhatsApp from that number. No sample ASHAs ship with the app.
+- The sign-in page has "Login as MOIC" and "Login as Payment officer"; both pages are headed CHC Ramnagar.
+- A photo form the ASHA confirms on WhatsApp appears on the approvals page (with a link to the photo), then goes to the payment officer after the MOIC accepts it.
 
 > **The old `/dashboard` page was removed.** `/dashboard` now sends a signed-in MOIC to `/dashboard/approvals` (BAM lands on `/dashboard/funding`). The CSV upload, registry-reset and complaint-reason routes still exist as form endpoints, but no page links to them, so the sections below describe them for API use only.
 

@@ -53,9 +53,11 @@
 <main class="shell">
   {% if mode == "moic" %}
   <h1>चिकित्सा अधिकारी प्रभारी (MOIC) पोर्टल</h1>
+  <p><strong>CHC Ramnagar</strong></p>
   <p class="muted">Approve or reject ASHA payment claims. Approved claims go to the payment officer.</p>
   {% else %}
   <h1>भुगतान अधिकारी पोर्टल</h1>
+  <p><strong>CHC Ramnagar</strong></p>
   <p class="muted">Record the funding you sent for claims the MOIC approved. The ASHA then sees it as paid in WhatsApp. This app does not move money itself.</p>
   {% endif %}
   {% if message %}<p class="toast{% if message_is_error %} error{% endif %}" role="status">{{ message }}</p>{% endif %}
@@ -76,9 +78,13 @@
         <form class="inline" method="post" action="/dashboard/approvals/{{ r.id }}/reject"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input class="wide" type="text" name="reason" placeholder="Comment / reason for rejection (the ASHA will be told)" required>
           <button class="reject" type="submit">Reject</button></form></div>{% endfor %}</section>{% endif %}
-    {% if not rows and can_load_samples %}<section class="card"><h2>Start with sample data</h2>
-      <p class="muted">Load 3 sample ASHAs (ASHA-101, ASHA-102, ASHA-103), each with her own separate record.</p>
-      <form method="post" action="/dashboard/samples"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Load 3 sample ASHAs</button></form></section>{% endif %}
+    {% if can_register %}<section class="card"><h2>Register an ASHA</h2>
+      <p class="muted">Add the ASHA and her WhatsApp number. She then sends her ASHA ID once on WhatsApp from that number to link it.</p>
+      <form class="inline" method="post" action="/dashboard/ashas"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input class="narrow" type="text" name="asha_id" placeholder="ASHA-1" required>
+        <input class="wide" type="text" name="name" placeholder="Name" required>
+        <input class="wide" type="text" name="phone" placeholder="WhatsApp number, digits only (919876543210)" required>
+        <button type="submit">Register</button></form></section>{% endif %}
     {% if payment_queue %}<section class="card"><h2>Approved by you, waiting for funding</h2>{% for r in payment_queue %}<div class="item">{{ line(r) }}</div>{% endfor %}</section>{% endif %}
   {% else %}
     {% if payment_queue %}<section class="card"><h2>Approved claims waiting for funding</h2>

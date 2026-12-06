@@ -9,9 +9,9 @@ Both pages show one shared activity log, so each side can see what the other did
 Sign-in, roles, CSRF and audit come from the platform (see dashboard.py and auth/).
 """
 
+import re
 import sqlite3
 from datetime import date, datetime, timezone
-from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlencode
 
@@ -23,7 +23,10 @@ from .auth.permissions import Permission
 from .auth.principal import Principal
 from .auth.tokens import csrf_token
 from .config import Settings, get_settings
-from .dashboard import NO_STORE, _login_context, audit, read_form, render
+import sqlalchemy as sa
+from .db.engine import session_scope
+from .db.models import Worker
+from .dashboard import APPROVALS, NO_STORE, _login_context, audit, read_form, render
 from .registry import AshaRegistry
 from .status import StatusStore
 
@@ -37,7 +40,6 @@ STAGE_TEXT = {
 }
 STAGE_CLASS = {"anm_pending": "grey", "moic_pending": "amber", "bam_pending": "blue",
                "paid": "green", "rejected": "red"}
-SAMPLE_DIR = Path(__file__).resolve().parent.parent / "data" / "sample_upload"
 
 
 class ActionLog:
@@ -104,7 +106,7 @@ def _data(settings: Settings, principal: Principal, mode: str, message: str | No
         "moic_queue": [r for r in rows if r["stage"] == "moic_pending"],
         "payment_queue": [r for r in rows if r["stage"] == "bam_pending"],
         "counts": {s: sum(1 for r in rows if r["stage"] == s) for s in STAGE_TEXT},
-        "can_load_samples": bool(settings.session_salt) and principal.has(Permission.DASHBOARD_UPLOAD),
+        "can_register": bool(settings.session_salt) and principal.has(Permission.DASHBOARD_UPLOAD),
         "message": message,
     }
 
@@ -216,20 +218,45 @@ async def fund(
                  "She will see it as paid in the WhatsApp bot.")
 
 
-async def load_samples(
+_ASHA_ID = re.compile(r"^[A-Za-z0-9_-]{2,32}$")
+_PHONE = re.compile(r"^[0-9]{10,15}$")
+
+
+async def register_asha(
+    request: Request,
     principal: Annotated[Principal, Depends(require_permission(Permission.DASHBOARD_UPLOAD, allow_cookie=True))],
     settings: Annotated[Settings, Depends(get_settings)],
 ):
+    """Register one ASHA: her ID, name and WhatsApp number. She then sends her ASHA ID once on
+    WhatsApp from that number to link it. Nothing here is sample data."""
+    form = await read_form(request)
+    asha_id = str(form.get("asha_id") or "").strip().upper()
+    name = str(form.get("name") or "").strip()[:200]
+    phone = re.sub(r"[\s+-]", "", str(form.get("phone") or ""))
     try:
+        if not _ASHA_ID.match(asha_id):
+            raise ValueError("ASHA ID can only have letters, numbers, - and _")
+        if not name:
+            raise ValueError("enter her name")
+        if not _PHONE.match(phone):
+            raise ValueError("enter the WhatsApp number with digits only")
+        if not settings.session_salt:
+            raise ValueError("ASHA_SESSION_SALT is not set on the server")
         AshaRegistry(settings.database_path, settings.session_salt).import_csv(
-            (SAMPLE_DIR / "registry.csv").read_bytes(), replace=True)
-        count = StatusStore(settings.database_path).import_csv(
-            (SAMPLE_DIR / "status.csv").read_bytes(), replace=True)
-        ActionLog(settings.database_path).clear()
+            f"asha_id,phone_number\n{asha_id},{phone}\n".encode()
+        )
+        with session_scope(settings) as db:
+            exists = db.scalar(sa.select(Worker.id).where(sa.func.upper(Worker.asha_id) == asha_id))
+            if exists is None:
+                db.add(Worker(
+                    asha_id=asha_id, full_name=name, state_code=(principal.state_code or "ZZ").upper(),
+                    district_code=principal.district_code, block_code=principal.block_code,
+                    registration_status="registered",
+                ))
     except ValueError as error:
-        return _back("/dashboard/approvals", f"Error: {error}", True)
-    await audit(settings, principal, "upload.samples", resource_type="status_csv", detail={"rows": count})
-    return _back("/dashboard/approvals", f"Loaded 3 sample ASHAs with {count} payment rows.")
+        return _back(APPROVALS, f"Error: {error}", True)
+    await audit(settings, principal, "asha.register", resource_type="asha", resource_id=asha_id)
+    return _back(APPROVALS, f"Registered {asha_id}. She should now send her ASHA ID once on WhatsApp from that number.")
 
 
 router.add_api_route("/dashboard/approvals", approvals_page, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)
@@ -237,4 +264,4 @@ router.add_api_route("/dashboard/funding", funding_page, methods=["GET"], respon
 router.add_api_route("/dashboard/approvals/{row_id}/approve", approve, methods=["POST"], response_model=None, include_in_schema=False)
 router.add_api_route("/dashboard/approvals/{row_id}/reject", reject, methods=["POST"], response_model=None, include_in_schema=False)
 router.add_api_route("/dashboard/funding/{row_id}/pay", fund, methods=["POST"], response_model=None, include_in_schema=False)
-router.add_api_route("/dashboard/samples", load_samples, methods=["POST"], response_model=None, include_in_schema=False)
+router.add_api_route("/dashboard/ashas", register_asha, methods=["POST"], response_model=None, include_in_schema=False)
