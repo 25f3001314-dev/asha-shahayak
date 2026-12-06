@@ -112,4 +112,14 @@
       {% endfor %}</tbody></table></div>{% endif %}
   </section>{% endfor %}
 </main>
+<script>
+(function () {
+  var toast = document.querySelector(".toast");
+  if (!toast) return;
+  // Drop ?msg= from the address so a refresh does not show it again, then fade the message out.
+  history.replaceState(null, "", location.pathname + location.hash);
+  setTimeout(function () { toast.style.transition = "opacity .5s"; toast.style.opacity = "0"; }, 2500);
+  setTimeout(function () { toast.remove(); }, 3100);
+})();
+</script>
 </body></html>
