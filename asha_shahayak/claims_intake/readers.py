@@ -66,6 +66,7 @@ class FormRow:
     asha_amount_paise: int | None = None  # the "by ASHA" column
     bcpm_amount_paise: int | None = None  # the "by BCPM" column
     confidence: float | None = None  # lowest confidence over the values of this row
+    unit_rate_paise: int | None = None  # the printed rate per unit; only the rate-card import uses it
 
 
 @dataclass
@@ -230,6 +231,7 @@ def form_from_result(result: Any, annotations: Any, *, reader: str, partial: boo
             units=parse_units(raw.get("units")),
             asha_amount_paise=rupees_to_paise(raw.get("asha_amount")),
             bcpm_amount_paise=rupees_to_paise(raw.get("bcpm_amount")),
+            unit_rate_paise=rupees_to_paise(raw.get("rate")),
             confidence=capped(confidence),
         ))
     signature = result.get("signature_present")
@@ -263,6 +265,7 @@ FORM_SCHEMA: dict = {
                     "serial": {"type": "string", "description": "Serial number (क्रम संख्या) of the line, digits only"},
                     "activity": {"type": "string", "description": "Activity name (गतिविधि)"},
                     "units": {"type": "number", "description": "Work done in the month (माह में किया गया कार्य), a whole number"},
+                    "rate": {"type": "number", "description": "Printed incentive per unit (प्रोत्साहन राशि, प्रति इकाई), rupees, digits only; null if not printed"},
                     "asha_amount": {"type": "number", "description": "Amount in the column 'by ASHA' (आशा द्वारा), rupees, digits only"},
                     "bcpm_amount": {"type": "number", "description": "Amount in the column 'by BCPM' (BCPM द्वारा), rupees, digits only"},
                 },
@@ -409,7 +412,7 @@ class GeminiDocumentReader:
         prompt = (
             "Read this Hindi monthly ASHA incentive form. Return only JSON with the keys month, year, "
             "asha_id, asha_name, total_amount, signature_present and rows (a list of objects with serial, "
-            "activity, units, asha_amount, bcpm_amount and confidence between 0 and 1). Use null for "
+            "activity, rate, units, asha_amount, bcpm_amount and confidence between 0 and 1). Use null for "
             "anything you cannot read. Do not guess or calculate."
         )
         body = {

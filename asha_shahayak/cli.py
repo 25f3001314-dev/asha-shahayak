@@ -8,6 +8,8 @@
   demo-register --phone N     bind a demo ASHA (DEMO-ASHA-*) to a test phone so WhatsApp replies can be tried
   demo-up [--prepare-only]    one command: secrets, database, demo data, demo users, then the server
   demo-fast-forward           move demo claims through the ANM and BCPM steps (real checks, SYNTHETIC mark)
+  rate-card-draft IMAGE...    draft rate card from form photos (every row verified=false)
+  rate-card-verify --serial A5 --source "..."   mark draft rows verified, with a source reference
   demo-ask --phone N "text"   print the reply the WhatsApp bot would give (no Meta, nothing is sent)
 """
 
@@ -173,6 +175,31 @@ def _demo_fast_forward(args: argparse.Namespace) -> int:
     return 0
 
 
+def _rate_card_draft(args: argparse.Namespace) -> int:
+    from .claims_intake import rate_card
+    from .claims_intake.readers import ReaderError, build_reader
+
+    try:
+        reader = build_reader(get_settings())
+        rows = rate_card.draft_from_images(args.images, reader)
+        rate_card.write_draft(args.output, rows, force=args.force)
+    except (ReaderError, rate_card.RateCardError, OSError) as error:
+        raise SystemExit(f"rate-card-draft: {error}") from error
+    print(json.dumps({"rows": len(rows), "output": args.output, "all_verified": False}))
+    return 0
+
+
+def _rate_card_verify(args: argparse.Namespace) -> int:
+    from .claims_intake import rate_card
+
+    try:
+        count = rate_card.verify_rows(args.file, args.serial, args.source)
+    except (rate_card.RateCardError, OSError) as error:
+        raise SystemExit(f"rate-card-verify: {error}") from error
+    print(json.dumps({"verified": count, "source": args.source.strip()}))
+    return 0
+
+
 def _delay_alerts(args: argparse.Namespace) -> int:
     from .notices import NoticeStore, delay_alerts, preview, queue_notices
 
@@ -208,6 +235,12 @@ def _purge_notices(args: argparse.Namespace) -> int:
     removed = NoticeStore(settings.database_path).purge(args.days)
     print(json.dumps({"purged": removed, "older_than_days": args.days}))
     return 0
+
+
+def rate_card_default() -> str:
+    from .claims_intake.rate_card import DEFAULT_DRAFT
+
+    return DEFAULT_DRAFT
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -275,6 +308,18 @@ def main(argv: list[str] | None = None) -> int:
     fast.add_argument("--claim", help="one claim number (default: every waiting demo claim)")
     fast.add_argument("--anm-only", action="store_true", help="stop after the ANM step")
     fast.set_defaults(func=_demo_fast_forward)
+
+    draft = sub.add_parser("rate-card-draft", help="draft rate card from photos of the form (untested on real photos)")
+    draft.add_argument("images", nargs="+", help="image or PDF paths of the form pages")
+    draft.add_argument("--output", default=rate_card_default())
+    draft.add_argument("--force", action="store_true", help="overwrite a draft that has verified rows")
+    draft.set_defaults(func=_rate_card_draft)
+
+    verify = sub.add_parser("rate-card-verify", help="admin: mark draft rate rows verified, with a source")
+    verify.add_argument("--file", default=rate_card_default())
+    verify.add_argument("--serial", action="append", required=True, help="e.g. A5 (repeat for more)")
+    verify.add_argument("--source", required=True, help="where the rate is officially printed (order, circular)")
+    verify.set_defaults(func=_rate_card_verify)
 
     args = parser.parse_args(argv)
     return args.func(args)
