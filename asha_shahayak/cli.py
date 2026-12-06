@@ -6,6 +6,7 @@
   retention [--dry-run]       enforce the data-retention policy now
   demo-story [--state ZZ]     build example worker journeys (badged "डेमो डेटा", never a payment)
   demo-register --phone N     bind a demo ASHA (DEMO-ASHA-*) to a test phone so WhatsApp replies can be tried
+  demo-up [--prepare-only]    one command: secrets, database, demo data, demo users, then the server
   demo-ask --phone N "text"   print the reply the WhatsApp bot would give (no Meta, nothing is sent)
 """
 
@@ -140,6 +141,21 @@ def _demo_ask(args: argparse.Namespace) -> int:
     return 0
 
 
+def _demo_up(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from . import demo_up
+
+    try:
+        run = demo_up.prepare(Path(args.dir))
+    except Exception as error:  # a clear one-line failure beats a traceback for a demo operator
+        raise SystemExit(f"demo-up failed: {error}") from error
+    print(demo_up.banner(run, args.port), flush=True)
+    if not args.prepare_only:
+        demo_up.serve(args.bind, args.port)
+    return 0
+
+
 def _delay_alerts(args: argparse.Namespace) -> int:
     from .notices import NoticeStore, delay_alerts, preview, queue_notices
 
@@ -218,6 +234,13 @@ def main(argv: list[str] | None = None) -> int:
     ask.add_argument("--phone", required=True)
     ask.add_argument("text")
     ask.set_defaults(func=_demo_ask)
+
+    up = sub.add_parser("demo-up", help="one command: demo secrets, database, demo data and users, then the server")
+    up.add_argument("--dir", default="demo_run", help="folder for the database and .env.demo (default demo_run)")
+    up.add_argument("--bind", default="0.0.0.0", help="0.0.0.0 so Codespaces port forwarding works")
+    up.add_argument("--port", type=int, default=8000)
+    up.add_argument("--prepare-only", action="store_true", help="do everything except start the server")
+    up.set_defaults(func=_demo_up)
 
     alerts = sub.add_parser("delay-alerts", help="find delayed claims of WhatsApp-registered ASHAs (preview; --queue stores)")
     alerts.add_argument("--queue", action="store_true", help="put the alerts in the outbox (nothing is sent)")
