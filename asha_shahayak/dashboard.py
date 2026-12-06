@@ -216,7 +216,7 @@ async def login_submit(
             "login.html",
             status_code=401,
         )
-    landing = "/dashboard/payments" if Role(pair.user.role) in PAYMENT_PAGE_ROLES else "/dashboard"
+    landing = "/dashboard/payments" if Role(pair.user.role) in PAYMENT_PAGE_ROLES else "/dashboard/photo-claims"
     response = RedirectResponse(landing, status_code=303)
     response.headers.update(NO_STORE)
     response.set_cookie(
