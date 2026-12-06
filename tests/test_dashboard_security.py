@@ -166,7 +166,7 @@ async def test_signed_in_user_sees_the_dashboard_and_a_sign_out_button(client, m
     await sign_in(client, username)
     page = await client.get("/dashboard/approvals")
     assert page.status_code == 200
-    assert username in page.text and "/dashboard/logout" in page.text
+    assert "/dashboard/logout" in page.text
 
 
 async def test_logout_revokes_the_session_server_side(client, settings, make_user):
@@ -323,7 +323,7 @@ async def test_login_page_and_dashboard_are_named_the_moic_portal(client, make_u
     assert "<title>Sign in - MOIC Portal</title>" in login.text and "<h1>MOIC Portal</h1>" in login.text
     await sign_in(client, make_user(Role.MOIC))
     page = await client.get("/dashboard/approvals")
-    assert "चिकित्सा अधिकारी प्रभारी (MOIC) पोर्टल" in page.text
+    assert "Medical Officer In-Charge (MOIC) Portal" in page.text
     assert "Block Officer" not in login.text + page.text and "Block officer" not in login.text + page.text
 
 

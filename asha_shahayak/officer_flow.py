@@ -134,7 +134,7 @@ async def approvals_page(request: Request, settings: Annotated[Settings, Depends
 
 
 async def funding_page(request: Request, settings: Annotated[Settings, Depends(get_settings)]):
-    return await _page(request, settings, Permission.STATUS_FUND, "payment")
+    return await _page(request, settings, Permission.STATUS_FUND, "payment", "payment_flow.html")
 
 
 def _today() -> str:

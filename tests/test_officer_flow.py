@@ -72,7 +72,7 @@ async def test_full_flow_and_bot_sees_it(client, make_user, settings):
     await client.post("/dashboard/logout", data={"csrf_token": csrf(ok.text)})
     await sign_in(client, bam)
     pay = (await client.get("/dashboard/funding")).text
-    assert "approved ₹280" in pay  # MOIC's action is visible in the shared log
+    assert "Approved ₹280" in pay  # MOIC's action is visible in the shared log
     token = csrf(pay)
     blank = await client.post(f"/dashboard/funding/{rid}/pay", data={"csrf_token": token, "reference": " "},
                               follow_redirects=True)
