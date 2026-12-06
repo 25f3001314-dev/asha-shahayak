@@ -38,7 +38,9 @@
     .table-wrap { overflow-x:auto; } .head { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; }
     .trail { margin:4px 0 0; padding-left:18px; color:var(--muted); font-size:.85rem; }
     a { color:var(--primary); }
-  </style>
+    .topbar-inner > div:first-child strong { font-size:1.6rem; }
+  .topbar-inner > div:first-child .muted { font-size:1.2rem; }
+</style>
 </head>
 <body>
 {% macro line(r) %}<strong>{{ r.asha_id }}</strong> · {{ r.head|replace("_"," ") }} · {{ r.month|title }}
@@ -46,13 +48,12 @@
   <span class="muted">Claimed ₹{{ r.claimed_amount if r.claimed_amount is not none else "-" }} · Approved ₹{{ r.approved_amount if r.approved_amount is not none else "-" }}</span>
   {% if r.intake_id %}<br><span class="muted">From the ASHA's photo form ({{ r.claim_number }}) · <a href="/dashboard/photo-claims/{{ r.intake_id }}/document" target="_blank" rel="noopener">View the photo</a></span>{% endif %}{% endmacro %}
 <div class="topbar"><div class="topbar-inner">
-  <div><strong>ASHA सहायक</strong><br><span class="muted">{% if mode == "moic" %}MOIC{% else %}Payment officer (BAM){% endif %}</span></div>
-  <div class="who"><span>Signed in as <strong>{{ signed_in_as }}</strong></span>
+  <div><strong>ASHA Sahayak</strong><br><span class="muted">{% if mode == "moic" %}Medical Officer In-Charge (MOIC) Portal{% else %}Payment Officer (BAM) Portal{% endif %}</span></div>
+  <div class="who">
     {% if can_sign_out %}<form method="post" action="/dashboard/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="signout" type="submit">Sign out</button></form>{% endif %}</div>
 </div></div>
 <main class="shell">
   {% if mode == "moic" %}
-  <h1>चिकित्सा अधिकारी प्रभारी (MOIC) पोर्टल</h1>
   <p><strong>CHC Ramnagar</strong></p>
   <p class="muted">Approve or reject ASHA payment claims. Approved claims go to the payment officer.</p>
   {% else %}
