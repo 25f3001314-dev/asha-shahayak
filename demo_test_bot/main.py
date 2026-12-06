@@ -387,10 +387,7 @@ def bot_response(
             # The open demo chat has no phone: link this chat to the ASHA so a photo or "हाँ" works.
             AshaRegistry(settings.database_path, settings.session_salt).bind_open_demo_chat(requested_id, sender)
         if not remaining:
-            reply = (
-                f"ASHA ID {selected} चुन ली गई है। "
-                "अब भुगतान के बारे में पूछ सकते हैं।"
-            )
+            reply = f"ASHA ID {selected} चुन ली गई है।"
             facts = FactSet()
         elif is_payment_query(remaining):
             reply, facts = payment_status_reply(selected)
